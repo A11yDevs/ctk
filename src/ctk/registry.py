@@ -63,15 +63,13 @@ class Registry:
                     self._types[name] = checked_schema(schema)
                 except BadSchema as exc:
                     raise _refused(provider, f"type {name}", str(exc)) from None
-        for provider in providers:
-            for binding in provider.bindings:
-                self._add(provider, binding)
-        for provider in providers:  # a replacement can be of a later provider
-            for binding in provider.bindings:
-                name = binding.descriptor["id"]
-                other = self._bindings[name].descriptor.get("deprecated", {}).get("replacement", name)
-                if other not in self._bindings:
-                    raise _refused(provider, name, f"its replacement {other} is not registered")
+        added = [(provider, self._add(provider, binding)) for provider in providers for binding in provider.bindings]
+        for provider, name in added:  # a replacement can be of a later provider
+            other = self._bindings[name].descriptor.get("deprecated", {}).get("replacement")
+            if other == name:
+                raise _refused(provider, name, "it is its own replacement")
+            if other is not None and other not in self._bindings:
+                raise _refused(provider, name, f"its replacement {other} is not registered")
 
     def ids(self) -> tuple[str, ...]:
         """The capabilities, in order."""
@@ -91,7 +89,8 @@ class Registry:
         if name in known:
             raise _refused(provider, f"{what} {name}", "registered twice")
 
-    def _add(self, provider: Provider, binding: Binding) -> None:
+    def _add(self, provider: Provider, binding: Binding) -> str:
+        """Check a binding and keep it, with a copy of its descriptor. The one that was given is not read again."""
         try:
             shown = snapshot(binding.descriptor)
         except NotData as exc:
@@ -103,6 +102,8 @@ class Registry:
             raise _refused(provider, name, f"descriptor, at {where}: {found.message}")
         if shown["effects"]["class"] != binding.effect:
             raise _refused(provider, name, "its class of effect is not the one of its binding")
+        if binding.effect != QUERY and "purity" in shown["effects"]:
+            raise _refused(provider, name, "what has an effect is not pure")
         if not isinstance(binding.neutral, bool) or binding.neutral and binding.effect != QUERY:
             raise _refused(provider, name, "only a query is neutral")  # it would run with nobody asked
         if not callable(binding.run):
@@ -114,6 +115,7 @@ class Registry:
             if found := problem(example, self._types[shown["inputType"]]):
                 raise _refused(provider, name, f"example {index}, at {found.path or 'the root'}: {found.message}")
         self._bindings[name] = replace(binding, descriptor=shown)
+        return name
 
 
 def _refused(provider: Provider, what: str, why: str) -> RegistryError:

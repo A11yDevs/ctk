@@ -36,7 +36,11 @@ class Problem(NamedTuple):
 
 def loads(text: str | bytes) -> Any:
     """The value that ``text`` spells. Its size, depth and number of values are checked before any value is built."""
+    if not isinstance(text, (str, bytes)):
+        raise NotData("not a text")
     try:
+        if len(text) > MAX_BYTES:  # no text has fewer bytes than characters: a huge one is not even encoded
+            raise NotData("too large")
         raw = text.encode() if isinstance(text, str) else text
         if len(raw) > MAX_BYTES:
             raise NotData("too large")
@@ -139,12 +143,13 @@ def _is(value: Any, kind: str) -> bool:
 
 
 def _same(a: Any, b: Any) -> bool:
-    if _is(a, "number") and _is(b, "number"):
+    """The same data, of exactly the types of JSON: not a subclass, not even as a key."""
+    if type(a) in (int, float) and type(b) in (int, float):
         return a == b
     if type(a) is not type(b):
         return False
     if isinstance(a, dict):
-        return a.keys() == b.keys() and all(_same(v, b[k]) for k, v in a.items())
+        return all(type(k) is str for k in (*a, *b)) and a.keys() == b.keys() and all(_same(v, b[k]) for k, v in a.items())
     return len(a) == len(b) and all(map(_same, a, b)) if isinstance(a, list) else a == b
 
 
@@ -200,7 +205,10 @@ def _token(name: str) -> str:
 
 
 def problem(value: Any, schema: Mapping[str, Any], path: str = "") -> Problem | None:
-    """The first reason why ``value`` is not of ``schema``; None if it is. They came from ``snapshot`` and ``checked_schema``."""
+    """The first reason why ``value`` is not of ``schema``; None if it is.
+
+    It is of the core, and not exported: ``value`` must come from ``loads`` or ``snapshot``, and ``schema`` from ``checked_schema``.
+    """
     kinds = _kinds(schema)
     if kinds and not any(_is(value, kind) for kind in kinds):
         return Problem(f"Expected {' or '.join(kinds)}", path)

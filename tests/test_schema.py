@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import collections
+import enum
 import hashlib
 import json
 import random
@@ -10,9 +11,9 @@ import time
 import pytest
 from jsonschema import Draft202012Validator
 
-from ctk import BadSchema, NotData, checked_schema, digest, loads, problem, snapshot
+from ctk import BadSchema, NotData, checked_schema, digest, loads, snapshot
 from ctk import schema as module
-from ctk.schema import MAX_BYTES, MAX_INT
+from ctk.schema import MAX_BYTES, MAX_INT, problem
 
 
 # C1-01
@@ -58,15 +59,38 @@ def test_c1_01_a_hostile_text_is_refused_in_linear_time(text):
     assert time.perf_counter() - started < 5  # it takes a part of a second; a quadratic one takes minutes
 
 
+@pytest.mark.parametrize("given", [None, 1, ["{}"], memoryview(b"{}"), bytearray(b"{}")], ids=lambda v: type(v).__name__)
+def test_c1_01_what_is_not_a_text_is_refused(given):
+    with pytest.raises(NotData, match="not a text"):
+        loads(given)
+
+
+def test_c1_01_a_huge_text_is_refused_before_it_is_encoded():
+    class Huge(str):
+        def encode(self, *_):
+            pytest.fail("it was encoded")
+    with pytest.raises(NotData, match="large"):
+        loads(Huge("a" * (MAX_BYTES + 1)))
+
+
 # C1-02
 
 class Text(str):
     pass
 
 
+class Fraction(float):
+    pass
+
+
+class Level(enum.IntEnum):
+    ONE = 1
+
+
 @pytest.mark.parametrize("value", [
     (1, 2), {"a": (1,)}, {1: "a"}, {True: 1}, {None: 1}, {1: 1, "1": 1}, len, {"a": {1, 2}}, float("nan"), float("inf"), b"a", "\ud800",
-    MAX_INT + 1, Text("a"), collections.OrderedDict(a=1), 10**5000], ids=lambda v: type(v).__name__)
+    MAX_INT + 1, Text("a"), collections.OrderedDict(a=1), 10**5000,
+    Level.ONE, [Fraction(1.5)], {Text("a"): 1}, {"a": {Text("a"): 1}}], ids=lambda v: type(v).__name__)
 def test_c1_02_a_value_that_json_would_change_is_refused(value):
     with pytest.raises(NotData):
         snapshot(value)
@@ -205,7 +229,7 @@ FINE = {"a": 2, "b": "😀é"}
     ({**FINE, "l/~": []}, ("Too small", "/l~1~0", None)), ({**FINE, "l/~": [{"n": 1}, {}]}, ("Required property missing", "/l~1~0/1", "n")),
     ({**FINE, "l/~": [{"n": "1"}]}, ("Expected number or null", "/l~1~0/0/n", None))])
 def test_c1_05_the_first_problem_says_where_it_is(value, found):
-    assert problem(value, SHAPE) == found
+    assert problem(snapshot(value), SHAPE) == found
 
 
 # C1-06

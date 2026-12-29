@@ -26,6 +26,9 @@ MUTATIONS = [  # (name, file, was, becomes)
     ("C1-02 what JSON changes is taken", "schema.py", "    if not same:\n", "    if False:\n"),
     ("C1-04 a fraction is lost", "schema.py", "if float(text).is_integer():", "if False:"),
     ("C1-09 the registry gives what it holds", "registry.py", "descriptor=deepcopy(found.descriptor)", "descriptor=found.descriptor"),
+    ("C1-02 a number of another type is taken", "schema.py", "if type(a) in (int, float) and type(b) in (int, float):", 'if _is(a, "number") and _is(b, "number"):'),
+    ("C1-10 an effect that is pure", "registry.py", 'if binding.effect != QUERY and "purity" in shown["effects"]:', "if False:"),
+    ("C1-10 a replacement is not checked", "registry.py", "if other is not None and other not in self._bindings:", "if False:"),
     ("C1-12 an example is not checked", "registry.py", 'enumerate(shown.get("examples", ()))', "enumerate(())"),
 ]
 

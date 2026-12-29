@@ -68,7 +68,7 @@ def test_c1_09_what_is_not_there_has_no_binding():
 
 @pytest.mark.parametrize("changes", [
     {"detailsType": "text.value@1"}, {"limits": {"timeoutMs": 1}}, {"examples": []}, {"examples": [{"text": ""}]}, {"deprecated": {"message": "old"}},
-    {"deprecated": {"message": "old", "replacement": "text.trim@1"}}, {"effects": {"class": QUERY, "purity": "pure", "deterministic": False}}])
+    {"effects": {"class": QUERY, "purity": "pure", "deterministic": False}}])
 def test_c1_10_a_descriptor_can_say_more(changes):
     registry = Registry([provider(bound(**changes))])
     assert registry.binding("text.trim@1").descriptor == shown(**changes)
@@ -86,6 +86,23 @@ def test_c1_10_a_descriptor_can_say_more(changes):
 def test_c1_10_a_descriptor_is_closed(changes, where):
     with pytest.raises(RegistryError, match=f"provider text: text.trim@1: descriptor, at [a-zA-Z/]*{where}:"):
         Registry([provider(bound(**changes))])
+
+
+def test_c1_10_a_replacement_is_another_capability():
+    with pytest.raises(RegistryError, match="provider text: text.trim@1: it is its own replacement"):
+        Registry([provider(bound(deprecated={"message": "old", "replacement": "text.trim@1"}))])
+
+
+def test_c1_10_bindings_that_can_be_read_only_once_are_checked_too():
+    old = bound(deprecated={"message": "old", "replacement": "text.strip@1"})
+    with pytest.raises(RegistryError, match="text.strip@1 is not registered"):
+        Registry([Provider("text", {"text.value@1": TEXT}, iter([old]))])
+
+
+@pytest.mark.parametrize("effect", [LOCAL, SENSITIVE])
+def test_c1_10_what_has_an_effect_is_not_pure(effect):
+    with pytest.raises(RegistryError, match="not pure"):
+        Registry([provider(bound(effect, effects={"class": effect, "purity": "pure"}))])
 
 
 def test_c1_10_a_replacement_is_of_the_catalog():
@@ -147,6 +164,10 @@ def test_c1_12_a_type_can_be_of_a_later_provider():
 
 
 # RC-17
+
+def test_rc_17_the_package_does_not_offer_a_check_that_trusts_its_input():
+    assert "problem" not in ctk.__all__ and not hasattr(ctk, "problem")
+
 
 def test_rc_17_the_core_imports_only_itself_and_the_standard_library():
     files = sorted(Path(ctk.__file__).parent.rglob("*.py"))
