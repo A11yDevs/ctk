@@ -1,0 +1,178 @@
+"""The one service that invokes. Every interface calls it, and none has another way to an implementation."""
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from copy import deepcopy
+from typing import Any, Protocol
+
+from .outcome import UNKNOWN, Call, Outcome
+from .reflection import reflection
+from .registry import ID, QUERY, Binding, Provider, Registry, closed
+from .schema import NotData, checked_schema, problem, snapshot
+
+STATUSES = ("ok", "observed", "denied", "refused", "unknown", "blocked", "pending", "uncertain", "error")
+FAILURES = (Exception, SystemExit)  # code that ends the process has failed too. An interrupt is of the person, and goes on
+SOME, TEXT = {"type": "string", "minLength": 1}, {"type": "string"}
+REASON = checked_schema(closed("code", code=SOME, message=TEXT))
+ERROR = checked_schema(closed("code", code=SOME, message=TEXT, path=TEXT, property=TEXT))
+OPERATION = checked_schema(closed("owner id observe", owner=SOME, id=SOME, observe=SOME))
+
+
+class Mediation(Protocol):
+    """The host decides. ``context`` is what the host resolved, and nothing here looks into it."""
+
+    def visible(self, context: Any, descriptor: Mapping[str, Any]) -> bool:
+        """Only ``True`` shows the capability."""
+
+    def decide(self, context: Any, descriptor: Mapping[str, Any], value: Any) -> tuple[Mapping[str, Any], ...]:
+        """The reasons against, as the ones of an ``Outcome``. Only an empty tuple is a yes."""
+
+
+Diagnose = Callable[[str, str, BaseException | None], None]  # the capability, what happened, and what was raised
+
+
+class Service:
+    """The capabilities of some providers, and the ones that describe them.
+
+    ``context`` is asked at each call who is calling, and the caller has no way to say it. Without it, or without ``mediation``,
+    only the neutral capabilities are there. ``diagnose`` is told what an answer does not say.
+    """
+
+    def __init__(self, providers: Iterable[Provider], *, mediation: Mediation | None = None, context: Callable[[], Any] | None = None,
+                 diagnose: Diagnose | None = None):
+        self._mediation, self._context, self._diagnose = mediation, context, diagnose
+        own = reflection(self._find, self._visible, lambda name: self._registry.schema(name))
+        self._registry = Registry((own, *providers))
+
+    def invoke(self, capability: str, value: Any) -> dict[str, Any]:
+        """The envelope of the answer. The first thing that is wrong decides it, in the order of the lines below."""
+        try:
+            name = snapshot(capability)
+        except NotData:
+            name = None
+        name = name if isinstance(name, str) else ""
+        context = self._who(name)
+        binding = self._find(context, name)
+        if binding is None:
+            return self._envelope(name, None, UNKNOWN)
+        shown = binding.descriptor
+
+        def end(status: str, code: str, message: str, **where: str) -> dict[str, Any]:
+            return self._envelope(name, shown, Outcome(status, reasons=({"code": code, "message": message, **where},)))
+        try:
+            value = snapshot(value)
+        except NotData as exc:
+            return end("error", "NOT_DATA", str(exc))
+        if found := problem(value, self._registry.schema(shown["inputType"])):
+            return end("error", "INVALID_INPUT", found.message, path=found.path,
+                       **({} if found.property is None else {"property": found.property}))
+        if binding.effect != QUERY:
+            return end("refused", "NOT_OFFERED", "Only queries can be invoked")
+        if not binding.neutral:
+            try:
+                against = self._mediation.decide(context, deepcopy(shown), deepcopy(value))  # type: ignore[union-attr]
+                if type(against) is not tuple:
+                    raise TypeError("the mediation gave no tuple of reasons")
+                if against:
+                    return self._envelope(name, shown, Outcome("denied", reasons=against))
+            except FAILURES as exc:
+                self._tell(name, "the mediation did not decide", exc)
+                return end("denied", "MEDIATION_UNAVAILABLE", "Nobody could decide")
+        try:
+            said = binding.run(value, Call(context, shown.get("limits", {}).get("timeoutMs")))
+            return self._envelope(name, shown, said if isinstance(said, Outcome) else Outcome("ok", said))
+        except FAILURES as exc:
+            self._tell(name, "the implementation gave no valid answer", exc)
+            return end("error", "IMPLEMENTATION_FAILED", "It gave no valid answer")
+
+    def _envelope(self, name: str, shown: Mapping[str, Any] | None, said: Outcome) -> dict[str, Any]:
+        """The only place where an answer is made, of copies. An outcome of another form raises ``ValueError``."""
+        def of_type(value: Any, key: str) -> Any:
+            if shown is None or key not in shown:
+                raise ValueError(f"the descriptor has no {key}")
+            return _checked(value, self._registry.schema(shown[key]), key)
+        status = said.status
+        if type(status) is not str or status not in STATUSES:
+            raise ValueError("not a status")
+        told: dict[str, Any] = {"protocol": 1, "capability": name, "status": status}
+        if status == "ok":
+            if said.reasons or said.details is not ... or said.operation is not None:
+                raise ValueError("ok has only a result")
+            return {**told, "resultType": shown and shown["outputType"], "result": of_type(said.result, "outputType")}
+        if said.result is not ...:
+            raise ValueError("only ok has a result")
+        reasons = [_checked(one, ERROR if status == "error" else REASON, "a reason") for one in said.reasons]
+        if status == "error":
+            if len(reasons) != 1:
+                raise ValueError("an error has one code")
+            told["error"] = reasons[0]
+        else:
+            if status in ("denied", "refused") and not reasons:
+                raise ValueError(f"{status} has a reason")
+            told["reasons"] = reasons
+        if said.details is not ...:
+            told["details"] = of_type(said.details, "detailsType")
+            told["detailsType"] = shown and shown["detailsType"]
+        if said.operation is not None and status not in ("pending", "uncertain"):
+            raise ValueError(f"{status} has no operation")
+        try:
+            operation = _checked(said.operation, OPERATION, "operation")
+            if not ID.fullmatch(operation["observe"]):
+                raise ValueError("observe is not an ID")
+            told["operation"] = operation
+        except ValueError:  # one of another form is the same as none
+            if status == "pending":
+                raise
+        return told
+
+    def _who(self, name: str) -> Any:
+        try:
+            return None if self._context is None else self._context()
+        except FAILURES as exc:
+            self._tell(name, "the host gave no context", exc)
+            return None
+
+    def _hidden(self, context: Any, binding: Binding) -> tuple[str, BaseException | None] | None:
+        """Why a capability is not there for this call; None if it is. Nothing else decides that, here or in reflection."""
+        if binding.neutral:
+            return None
+        if context is None:
+            return "hidden: there is no context", None
+        if self._mediation is None:
+            return "hidden: there is no mediation", None
+        try:
+            return None if self._mediation.visible(context, deepcopy(binding.descriptor)) is True else ("hidden: the mediation does not show it", None)
+        except FAILURES as exc:
+            return "hidden: the mediation failed", exc
+
+    def _find(self, context: Any, name: str) -> Binding | None:
+        binding = self._registry.binding(name)
+        why = ("not registered", None) if binding is None else self._hidden(context, binding)
+        if why:
+            self._tell(name, *why)
+        return None if why else binding
+
+    def _visible(self, context: Any) -> list[Binding]:
+        found = []
+        for name in self._registry.ids():
+            binding = self._registry.binding(name)
+            why = self._hidden(context, binding)  # type: ignore[arg-type]
+            if why is None:
+                found.append(binding)
+            elif why[1] is not None:  # one that is only hidden is no news in a list
+                self._tell(name, *why)
+        return found  # type: ignore[return-value]
+
+    def _tell(self, name: str, what: str, exc: BaseException | None) -> None:
+        if self._diagnose is not None:
+            try:
+                self._diagnose(name, what, exc)
+            except FAILURES:
+                pass  # it is told, and has no say in the answer
+
+
+def _checked(value: Any, schema: Mapping[str, Any], what: str) -> Any:
+    copy = snapshot(value)
+    if found := problem(copy, schema):
+        raise ValueError(f"{what}, at {found.path or 'the root'}: {found.message}")
+    return copy
