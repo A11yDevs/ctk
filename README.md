@@ -4,7 +4,7 @@ A domain-independent toolkit for building **reflective, typed, and composable ca
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Project status:** Early design and prototyping. CTK is being developed incrementally. The examples below illustrate the intended architecture and interfaces, not an implemented or stable API. What exists so far is the core: data, types, the registry, the service that invokes queries, and reflection. There is no command line and no release yet.
+> **Project status:** Early design and prototyping. CTK is being developed incrementally. Version 0.1.0 registers, describes, validates and invokes queries, from a command line and from Python; [Use it now](#use-it-now) shows how. The other examples below illustrate the intended architecture and interfaces, not an implemented or stable API.
 
 ## Why CTK?
 
@@ -13,6 +13,51 @@ Software functionality is commonly exposed through independent command-line inte
 CTK proposes a common foundation for describing, discovering, validating, invoking, and composing capabilities. A capability should be defined once and exposed through multiple interfaces without duplicating its semantic contract or bypassing the host's security policies.
 
 The goal is to make software functionality easier to discover and reuse, regardless of whether it is invoked by a person, an AI agent, or another program.
+
+## Use it now
+
+`python -m pip install` the wheel of the [release](https://github.com/A11yDevs/ctk/releases). It needs Python 3.11 or later, and nothing else. A host chooses the providers and gives the service to an interface; this is all of [examples/toolbox.py](examples/toolbox.py):
+
+```python
+import sys
+
+from ctk import Service
+from ctk.cli import main
+from ctk.text import TEXT
+
+sys.exit(main(Service([TEXT])))
+```
+
+```bash
+python examples/toolbox.py --help
+python examples/toolbox.py text.trim@1 --help
+python examples/toolbox.py text.trim@1 '{"text": "  hello  "}'
+echo '{"text": "  hello  "}' | python examples/toolbox.py text.trim@1 --value
+```
+
+A provider brings a type once, and a descriptor and a function for each capability. Reflection, help, validation and both interfaces come from them:
+
+```python
+from ctk import QUERY, Binding, Provider, Service
+from ctk.sdk import Client
+
+words = Provider("words", {
+    "words.text@1": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False},
+    "words.count@1": {"type": "object", "properties": {"count": {"type": "integer"}}, "required": ["count"], "additionalProperties": False},
+}, (Binding({
+    "id": "words.count@1", "descriptorVersion": 1, "description": "How many words a text has.",
+    "inputType": "words.text@1", "outputType": "words.count@1", "effects": {"class": QUERY},
+}, QUERY, lambda value, call: {"count": len(value["text"].split())}, neutral=True),))
+
+client = Client(Service([words]))
+client.invoke("words.count@1", {"text": "one two"})["result"]  # {'count': 2}
+```
+
+- **An answer is an envelope with a `status`.** Only `ok` has a `result`. The command ends with 0 for `ok` and `observed`, 2 for `denied` and `refused`, 3 for `pending`, and 1 for the rest. With `--value` the output has the bare result, and only `ok` ends with 0.
+- **The JSON is given once,** as an argument or on the input. If both have something the command is refused. The input is not waited for, so what another program writes there later is not noticed; inside a loop that reads a file, add `</dev/null`.
+- **A capability that is not `neutral` needs a host.** Without a `context` and a `mediation`, given to `Service`, it is not there: not to be invoked, listed or described.
+- **A time limit is not enforced here.** The implementation gets `timeout_ms` in its second argument, and has to keep to it.
+- **Only queries are invoked.** One with effects can be registered and described, and is refused.
 
 ## What is a capability?
 

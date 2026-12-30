@@ -45,7 +45,10 @@ class Service:
         self._registry = Registry((own, *providers))
 
     def invoke(self, capability: str, value: Any) -> dict[str, Any]:
-        """The envelope of the answer. The first thing that is wrong decides it, in the order of the lines below."""
+        """The envelope of the answer. The first thing that is wrong decides it, in the order of the lines below.
+
+        An interface that could not read the value gives the ``NotData`` in its place, so that the order is kept.
+        """
         try:
             name = snapshot(capability)
         except NotData:
@@ -60,9 +63,14 @@ class Service:
         def end(status: str, code: str, message: str, **where: str) -> dict[str, Any]:
             return self._envelope(name, shown, Outcome(status, reasons=({"code": code, "message": message, **where},)))
         try:
+            if isinstance(value, NotData):
+                raise value
             value = snapshot(value)
         except NotData as exc:
-            return end("error", "NOT_DATA", str(exc))
+            try:
+                return end("error", "NOT_DATA", str(exc))
+            except FAILURES:  # one that was made outside can say anything
+                return end("error", "NOT_DATA", "not data")
         if found := problem(value, self._registry.schema(shown["inputType"])):
             return end("error", "INVALID_INPUT", found.message, path=found.path,
                        **({} if found.property is None else {"property": found.property}))

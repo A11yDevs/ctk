@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from ctk import LOCAL, QUERY, SENSITIVE, Binding, Call, Outcome, Provider, Service
+from ctk import LOCAL, QUERY, SENSITIVE, Binding, Call, NotData, Outcome, Provider, Service
 
 SHAPE = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False}
 TYPES = {"text.value@1": SHAPE, "text.why@1": {"type": "object", "properties": {"left": {"type": "integer"}}, "required": ["left"]}}
@@ -117,6 +117,12 @@ def test_c1_14_what_does_not_exist_is_told_as_what_is_hidden(name):
 def test_c1_14_what_is_not_a_name_is_not_repeated(name):
     service, ran, _ = served()
     assert service.invoke(name, GOOD) == {**ABSENT, "capability": ""} and not ran
+
+
+@pytest.mark.parametrize("message", ["\ud800", "a" * 2_000_000, len, ["a"]], ids=["half", "huge", "function", "list"])
+def test_c1_17_a_reason_for_not_being_data_never_breaks_the_answer(message):
+    answer = served()[0].invoke("text.trim@1", NotData(message))
+    assert answer["error"]["code"] == "NOT_DATA" and json.dumps(answer, ensure_ascii=False).encode()
 
 
 def test_c1_13_one_with_an_effect_is_not_even_decided():
