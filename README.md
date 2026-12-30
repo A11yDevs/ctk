@@ -4,7 +4,7 @@ A domain-independent toolkit for building **reflective, typed, and composable ca
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Project status:** Early design and prototyping. CTK is being developed incrementally. Version 0.1.0 registers, describes, validates and invokes queries, from a command line and from Python; [Use it now](#use-it-now) shows how. The other examples below illustrate the intended architecture and interfaces, not an implemented or stable API.
+> **Project status:** Early design and prototyping. CTK is being developed incrementally. Version 0.2.0 registers, describes, validates, invokes and composes queries, from a command line and from Python; [Use it now](#use-it-now) shows how. The other examples below illustrate the intended architecture and interfaces, not an implemented or stable API.
 
 ## Why CTK?
 
@@ -59,6 +59,63 @@ client.invoke("words.count@1", {"text": "one two"})["result"]  # {'count': 2}
 - **A time limit is not enforced here.** The implementation gets `timeout_ms` in its second argument, and has to keep to it.
 - **Only queries are invoked.** One with effects can be registered and described, and is refused.
 
+### Compose
+
+There are two ways to chain capabilities, and they are not the same thing:
+
+| | In the shell, with `--value` | In the CTK, with a composition |
+| --- | --- | --- |
+| What goes from one to the next | A bare JSON value. The name of its type is lost | A value of a declared type |
+| When a mismatch is seen | When the next command reads the value, and only if its form is wrong | Before anything runs, and by the name of the type, even if the form is the same |
+| Who sees the whole | Nobody: each command is a call of its own | `compose.check@1`, which looks at every step before the first |
+| Limits of calls and time | None for the whole | Declared, for the whole |
+| Good for | Trying things, and using other programs in between | What is reviewed, repeated or installed |
+
+In the shell, a command that fails writes no value, and the next one refuses the empty input. Use `pipefail` to get its code:
+
+```bash
+set -o pipefail
+python examples/toolbox.py text.normalize@1 --value '{"text": "  hello  "}' | python examples/toolbox.py text.trim@1 --value
+```
+
+A composition is data: a sequence of queries, each taking the whole result of the one before.
+
+```json
+{
+  "compositionVersion": 1,
+  "inputType": "text.value@1",
+  "outputType": "text.value@1",
+  "steps": [
+    {"id": "normalize", "capability": "text.normalize@1", "from": "$input"},
+    {"id": "trim", "capability": "text.trim@1", "from": "normalize"}
+  ],
+  "output": "trim",
+  "limits": {"maxCalls": 2, "timeoutMs": 2000}
+}
+```
+
+`compose.check@1` takes this and says if you could run it, running nothing. `compose.run@1` takes `{"composition": ..., "input": ...}`, and checks it all again. From Python, a builder gives the same data:
+
+```python
+from ctk import Service, compose, step
+from ctk.sdk import Client
+from ctk.text import TEXT
+
+client = Client(Service([TEXT]))
+clean = compose(step("normalize", "text.normalize@1"), step("trim", "text.trim@1"),
+                input_type="text.value@1", output_type="text.value@1", limits={"maxCalls": 2, "timeoutMs": 2000}).to_definition()
+
+client.check(clean)["result"]                       # {'valid': True}
+client.run(clean, {"text": "  hello  "})["result"]  # {'text': 'hello'}
+```
+
+A host can install one as a capability of its own, with `Binding(descriptor, QUERY, definition=clean)`: `text.clean@1` is this one. [examples/documents.py](examples/documents.py) has another, over two domains.
+
+- **Only queries are composed,** at every level. Each step is a whole call: the host is asked about each one, and each value is validated.
+- **The first answer that is not `ok` ends it.** It becomes the answer of the composition, with `step`, the way to the step that gave it. A step that is not the last and only observed gives `blocked`.
+- **`maxCalls` counts the calls of every level,** up to 64, with up to 16 steps in each. **`timeoutMs` is seen between steps:** each one is told the time that is left, nobody is interrupted, and when the time is over the answer is `unknown`.
+- **An installed composition is seen only by who sees all of its steps.** It is not a way to give access to them.
+
 ## What is a capability?
 
 A **function** maps inputs to a result. A **capability** is a named, versioned semantic operation with an explicit contract: inputs, outputs, possible outcomes, effects, and execution conditions. It may be implemented by a function, a service, an adapter, or a composition of other capabilities.
@@ -97,27 +154,7 @@ toolbox reflect.validate@1 '{"capability":"text.trim@1","input":{"text":"  hello
 toolbox text.trim@1 '{"text":"  hello  "}'
 ```
 
-The same registered contract is intended to drive machine-readable discovery, validation, human-readable help, and invocation. JSON is the proposed value format, with JSON Lines (JSONL) for framed requests.
-
-### Compose
-
-A host can register a typed sequence of existing capabilities as a new capability. For example, the following conceptual composition could be exposed as `text.clean@1`:
-
-```json
-{
-  "compositionVersion": 1,
-  "inputType": "text.value@1",
-  "outputType": "text.value@1",
-  "steps": [
-    {"id": "normalize", "capability": "text.normalize@1", "from": "$input"},
-    {"id": "trim", "capability": "text.trim@1", "from": "normalize"}
-  ],
-  "output": "trim",
-  "limits": {"maxCalls": 2, "timeoutMs": 2000}
-}
-```
-
-The intended SDK builds the same serializable representation that can be written by hand, checked without executing capabilities, and submitted through the same invocation service. The initial public composition model is deliberately limited to query capabilities, including pure computations, with no mutation of managed state.
+The same registered contract is intended to drive machine-readable discovery, validation, human-readable help, and invocation. JSON is the value format. A batch of framed requests in JSON Lines (JSONL) is left for later, and waits for a concrete use.
 
 ## Architecture
 
@@ -152,7 +189,7 @@ The initial public composition model does not orchestrate effects. Any future su
 
 1. Validate the architectural boundary through small prototypes and more than one domain.
 2. Establish the core registry, nominal types, contracts, reflection, validation, CLI, and SDK.
-3. Support bounded, typed, declarative composition and a programmatic builder.
+3. Support bounded, typed, declarative composition and a programmatic builder: sequences of queries are there since 0.2.0.
 4. Qualify incremental adoption in real host applications and assess reusable protocol conventions.
 5. Explore optional transport adapters and cross-project interoperability when supported by concrete use cases.
 

@@ -53,5 +53,6 @@ jobs:
           "$RUNNER_TEMP/empty/bin/pip" install --no-index dist/*.whl
           cd "$RUNNER_TEMP"
           test "$(empty/bin/python -I "$GITHUB_WORKSPACE/examples/toolbox.py" text.trim@1 --value '{"text": "  hello  "}')" = '{"text": "hello"}'
+          test "$(empty/bin/python -I "$GITHUB_WORKSPACE/examples/documents.py" documents.size@1 --value '{"name": "poem"}')" = '{"words": 3}'
           empty/bin/pip list --format freeze | grep -v '^pip==' | tee installed.txt
           test "$(wc -l < installed.txt)" = 1
