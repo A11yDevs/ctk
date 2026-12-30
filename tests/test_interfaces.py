@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -104,6 +105,8 @@ def test_c1_32_the_client_asks_the_reflection():
     (("text.trim@1", "--mode", "execute", "{}"), "--mode is not an option"), (("text.trim@1", "--format=human", "{}"), "--format=human is not an option"),
     (("text.trim@1", "--value", "--value", "{}"), "--value is repeated"), (("text.trim@1", "--format", "json", "--format", "json"), "--format is repeated"),
     (("text.trim@1", "--format", "yaml", "{}"), "--format is json or human"), (("text.trim@1", "--format"), "--format is json or human"),
+    *((("text.trim@1", short), f"{short} is not an option") for short in ("-h", "-v", "-", "-Infinity")), (("text.trim@1", "--value", "-f", "json"), "-f is not"),
+    (("text.trim@1", "--a\nusage: b", "{}"), "--a\\nusage: b is not an option"),
     (("text.trim@1", "{}", "{}"), "one JSON"), (("text.trim@1", "{}", "--value"), "one JSON"),
     (("text.trim@1", "--value", "--format", "human", "{}"), "no human format"), (("text.trim@1", "--format", "human", "--value", "{}"), "no human format")])
 def test_c1_27_another_grammar_invokes_nothing(argv, why):
@@ -124,8 +127,38 @@ def test_c1_27_a_terminal_with_nothing_given_shows_the_usage():
     assert (code, out) == (1, "") and USAGE in err
 
 
-def test_c1_27_the_input_is_not_read_when_there_is_an_argument():
-    assert ran("text.trim@1", '{"text": "a"}', given=Terminal())[0] == 0
+A = '{"text": "a"}'
+
+
+def test_c1_27_a_value_given_twice_is_refused(tmp_path):
+    file = tmp_path / "payload.json"
+    file.write_text(A)
+    code, out, err = ran("text.trim@1", A, given=A)
+    assert (code, out) == (1, "") and "not both" in err
+    with open(file) as given:
+        assert ran("text.trim@1", A, given=given)[0] == 1
+        given.seek(0, 2)
+        assert ran("text.trim@1", A, given=given)[0] == 0  # it was all read before
+    piped = run("text.trim@1", A, given=A.encode())
+    assert piped.returncode == 1 and piped.stdout == b"" and b"not both" in piped.stderr
+
+
+def test_c1_27_an_input_with_nothing_is_not_a_second_value():
+    assert ran("text.trim@1", A, given=Terminal())[0] == 0
+    assert run("text.trim@1", A, given=b"").returncode == 0  # a pipe that ended
+    with open(os.devnull) as nothing:
+        assert ran("text.trim@1", A, given=nothing)[0] == 0
+    reads, writes = os.pipe()  # one that stays open, as a program leaves it
+    try:
+        with open(reads) as idle:
+            assert ran("text.trim@1", A, given=idle)[0] == 0
+    finally:
+        os.close(writes)
+
+
+def test_c1_27_a_negative_number_is_json():
+    assert ran("text.trim@1", "-1") == ran("text.trim@1", given="-1")
+    assert json.loads(ran("text.trim@1", "-1")[1])["error"]["code"] == "INVALID_INPUT"
 
 
 @pytest.mark.parametrize("text, message", [("", "not JSON"), ("{", "not JSON"), ('{"text": "a", "text": "b"}', "a key is repeated"), ('{"text": NaN}', "NaN is not a number of JSON")])
@@ -192,6 +225,13 @@ def test_c1_34_a_terminal_obeys_nothing_of_a_value():
     bad = "\x1b[31mred\x07\x7f\x9b\u202e\r"
     shown = ran("test.same@1", "--format", "human", json.dumps({bad: bad, "more": f"{bad}\n{bad}"}))[1]
     assert all(c.isprintable() or c == "\n" for c in shown) and "\\u001b[31mred" in shown
+
+
+def test_c1_34_a_new_line_does_not_make_a_field():
+    answer = {"protocol": 1, "capability": "a.b@1\nstatus: ok", "status": "error", "error": {"k\n  more": "v", "message": "one\nerror: two"}}
+    assert human(answer).split("\n") == ["a.b@1\\nstatus: ok: error", "error:", "  k\\n  more: v", "  message:", "    one", "    error: two"]
+    split = Service([Provider("test", TEST.types, (Binding({**made("test.a@1").descriptor, "description": "One\n  test.b@1  Two"}, QUERY, len, True),))])
+    assert "  test.a@1            One\\n  test.b@1  Two\n" in ran("--help", service=split)[1]
 
 
 # C1-31 and 33; and a whole process, with its real streams

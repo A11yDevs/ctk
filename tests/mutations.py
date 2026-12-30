@@ -51,9 +51,11 @@ MUTATIONS = [  # (name, file, was, becomes)
     ("C1-23 a hidden replacement is told", "reflection.py", 'if "replacement" in old and', "if False and"),
     ("C1-17 an empty text is no reasons", "service.py", "if type(said.reasons) not in (tuple, list):", "if False:"),
     ("C1-26 an open object takes nothing", "reflection.py", 'if schema.get("additionalProperties", True) and', "if False and"),
+    ("C1-27 a value given twice", "cli.py", "if given is not None and _has_more(stdin):", "if False:"),
+    ("C1-34 a new line makes a field", "cli.py", 'or lines and c == "\\n"', 'or c == "\\n"'),
     ("C1-27 a repeated option", "cli.py", "if option in options:", "if False:"),
     ("C1-27 a bad JSON tells what is hidden", "service.py", "            if isinstance(value, NotData):\n                raise value\n            value", "            value"),
-    ("C1-34 a terminal obeys a value", "cli.py", "c if c.isprintable() or", "c if True or"),
+    ("C1-34 a terminal obeys a value", "cli.py", "c if c.isprintable() or lines", "c if True or lines"),
     ("C1-33 the core loads the command line", "__init__.py", "from .outcome import", "from .cli import main\nfrom .outcome import"),
     ("C1-12 an example is not checked", "registry.py", 'enumerate(shown.get("examples", ()))', "enumerate(())"),
 ]

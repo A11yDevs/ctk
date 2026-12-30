@@ -54,6 +54,7 @@ client.invoke("words.count@1", {"text": "one two"})["result"]  # {'count': 2}
 ```
 
 - **An answer is an envelope with a `status`.** Only `ok` has a `result`. The command ends with 0 for `ok` and `observed`, 2 for `denied` and `refused`, 3 for `pending`, and 1 for the rest. With `--value` the output has the bare result, and only `ok` ends with 0.
+- **The JSON is given once,** as an argument or on the input. If both have something the command is refused. The input is not waited for, so what another program writes there later is not noticed; inside a loop that reads a file, add `</dev/null`.
 - **A capability that is not `neutral` needs a host.** Without a `context` and a `mediation`, given to `Service`, it is not there: not to be invoked, listed or described.
 - **A time limit is not enforced here.** The implementation gets `timeout_ms` in its second argument, and has to keep to it.
 - **Only queries are invoked.** One with effects can be registered and described, and is refused.

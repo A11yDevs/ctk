@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
+import select
+import stat
 import sys
 from pathlib import Path
 from typing import Any, Sequence, TextIO
@@ -22,7 +25,7 @@ def main(service: Service, argv: Sequence[str] | None = None, *, stdin: TextIO |
     """Answer one command, and return the code to exit with.
 
     The output has the envelope, or the bare result with ``--value``; everything that is not an answer goes to the error output.
-    When the value is given as an argument, the input is not read: a program can leave it open, and reading it could wait forever.
+    A value given twice, as an argument and on the input, is refused.
     """
     argv = sys.argv[1:] if argv is None else argv
     stdin, stdout, stderr = stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr
@@ -35,6 +38,8 @@ def main(service: Service, argv: Sequence[str] | None = None, *, stdin: TextIO |
             return _help(service, "reflect.help@1", {"capability": name}, lambda found: found["text"], stdout, stderr)
         if given is None and (stdin is None or stdin.isatty()):
             raise BadUse("give the JSON as an argument or on the input")
+        if given is not None and _has_more(stdin):
+            raise BadUse("give the JSON as an argument or on the input, and not both; with an argument, the input can be </dev/null")
     except BadUse as exc:
         _write(stderr, f"{exc}\n{usage}\nTry --help, or NAME@VERSION --help")
         return 1
@@ -59,7 +64,7 @@ def _parse(argv: Sequence[str]) -> tuple[str, dict[str, str], str | None]:
     if not words or words[0].startswith("-"):
         raise BadUse("the name of a capability comes first")
     name, options = words.pop(0), {}
-    while words and words[0].startswith("--"):
+    while words and words[0].startswith("-") and not words[0][1:2].isdigit():  # -1 is JSON, and -h is not
         option = words.pop(0)
         if option not in ("--value", "--format", "--help"):
             raise BadUse(f"{_plain(option)} is not an option")
@@ -82,14 +87,14 @@ def _help(service: Service, name: str, value: dict[str, Any], tell: Any, stdout:
     if answer["status"] != "ok":
         _write(stderr, human({**answer, "capability": value.get("capability", name)}))  # of the name that the person gave
         return 1
-    _write(stdout, _plain(tell(answer["result"])))
+    _write(stdout, _plain(tell(answer["result"]), lines=True))
     return 0
 
 
 def _catalog(usage: str, found: dict[str, Any]) -> str:
     listed = found["capabilities"]
     width = max(len(one["id"]) for one in listed)
-    return "\n".join([usage, "", *(f"  {one['id']:{width}}  {'(deprecated) ' if one['deprecated'] else ''}{one['description']}" for one in listed),
+    return "\n".join([usage, "", *(f"  {one['id']:{width}}  {'(deprecated) ' if one['deprecated'] else ''}{_plain(one['description'])}" for one in listed),
                       "", "NAME@VERSION --help tells more of one."])
 
 
@@ -106,7 +111,7 @@ def _tree(value: Any) -> list[str]:
         if isinstance(inner, (dict, list)) and inner:
             lines += [mark, *(f"  {line}" for line in _tree(inner))]
         elif isinstance(inner, str) and "\n" in inner:
-            lines += [mark, *(f"  {line}" for line in _plain(inner).split("\n"))]
+            lines += [mark, *(f"  {line}" for line in _plain(inner, lines=True).split("\n"))]
         else:
             lines.append(f"{mark} {_scalar(inner)}")
     return lines
@@ -122,13 +127,33 @@ def _scalar(value: Any) -> str:
     return _plain(_json(value))
 
 
-def _plain(text: str) -> str:
-    """Without what a terminal would obey instead of showing."""
-    return "".join(c if c.isprintable() or c == "\n" else json.dumps(c)[1:-1] if c != "\x7f" else "\\u007f" for c in text)
+def _plain(text: str, lines: bool = False) -> str:
+    """Without what a terminal would obey instead of showing. A new line is kept only where nothing else could be taken for it."""
+    return "".join(c if c.isprintable() or lines and c == "\n" else json.dumps(c)[1:-1] if c != "\x7f" else "\\u007f" for c in text)
 
 
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
+
+
+def _has_more(stream: TextIO | None) -> bool:
+    """Whether something waits on the input, without waiting for it: a program can leave its end open and never write.
+
+    So what comes later than this is not seen. Where the system cannot say, the answer is no.
+    """
+    if stream is None or stream.isatty():
+        return False
+    try:
+        number = stream.fileno()
+    except (AttributeError, OSError):  # of memory, and not of the system
+        return stream.seekable() and bool(stream.read(1))
+    try:
+        found = os.fstat(number)
+        if stat.S_ISREG(found.st_mode):
+            return os.lseek(number, 0, os.SEEK_CUR) < found.st_size
+        return bool(select.select([number], [], [], 0)[0]) and bool(os.read(number, 1))  # one that ended is ready too, with nothing
+    except (OSError, ValueError):
+        return False
 
 
 def _read(stream: TextIO) -> str | bytes:

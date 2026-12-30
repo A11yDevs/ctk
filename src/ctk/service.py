@@ -67,7 +67,10 @@ class Service:
                 raise value
             value = snapshot(value)
         except NotData as exc:
-            return end("error", "NOT_DATA", str(exc))
+            try:
+                return end("error", "NOT_DATA", str(exc))
+            except FAILURES:  # one that was made outside can say anything
+                return end("error", "NOT_DATA", "not data")
         if found := problem(value, self._registry.schema(shown["inputType"])):
             return end("error", "INVALID_INPUT", found.message, path=found.path,
                        **({} if found.property is None else {"property": found.property}))
