@@ -52,4 +52,6 @@ jobs:
           python -m venv "$RUNNER_TEMP/empty"
           "$RUNNER_TEMP/empty/bin/pip" install --no-index dist/*.whl
           cd "$RUNNER_TEMP"
-          empty/bin/python -I -c "import ctk; assert ctk.Service([]).invoke('reflect.list@1', {})['status'] == 'ok'"
+          test "$(empty/bin/python -I "$GITHUB_WORKSPACE/examples/toolbox.py" text.trim@1 --value '{"text": "  hello  "}')" = '{"text": "hello"}'
+          empty/bin/pip list --format freeze | grep -v '^pip==' | tee installed.txt
+          test "$(wc -l < installed.txt)" = 1

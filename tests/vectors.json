@@ -1,0 +1,21 @@
+[
+  {"capability": "text.trim@1", "input": {"text": "  é\n"}, "code": 0, "answer": {"status": "ok", "resultType": "text.value@1", "result": {"text": "é"}}},
+  {"capability": "text.normalize@1", "input": {"text": "e\u0301"}, "code": 0, "answer": {"status": "ok", "resultType": "text.value@1", "result": {"text": "é"}}},
+  {"capability": "text.trim@1", "input": {}, "code": 1, "answer": {"status": "error", "error": {"code": "INVALID_INPUT", "message": "Required property missing", "path": "", "property": "text"}}},
+  {"capability": "text.trim@1", "input": [1], "code": 1, "answer": {"status": "error", "error": {"code": "INVALID_INPUT", "message": "Expected object", "path": ""}}},
+  {"capability": "text.trim@2", "input": {"text": ""}, "code": 1, "answer": {"status": "error", "error": {"code": "UNKNOWN_CAPABILITY", "message": "No such capability here"}}},
+  {"capability": "test.hidden@1", "input": {}, "code": 1, "answer": {"status": "error", "error": {"code": "UNKNOWN_CAPABILITY", "message": "No such capability here"}}},
+  {"capability": "test.closed@1", "input": {}, "code": 2, "answer": {"status": "denied", "reasons": [{"code": "NOT_YOURS"}]}},
+  {"capability": "test.local@1", "input": {}, "code": 2, "answer": {"status": "refused", "reasons": [{"code": "NOT_OFFERED", "message": "Only queries can be invoked"}]}},
+  {"capability": "test.says@1", "input": {"status": "observed"}, "code": 0, "answer": {"status": "observed", "reasons": [{"code": "TOLD"}]}},
+  {"capability": "test.says@1", "input": {"status": "denied"}, "code": 2, "answer": {"status": "denied", "reasons": [{"code": "TOLD"}]}},
+  {"capability": "test.says@1", "input": {"status": "refused"}, "code": 2, "answer": {"status": "refused", "reasons": [{"code": "TOLD"}]}},
+  {"capability": "test.says@1", "input": {"status": "unknown"}, "code": 1, "answer": {"status": "unknown", "reasons": [{"code": "TOLD"}]}},
+  {"capability": "test.says@1", "input": {"status": "blocked"}, "code": 1, "answer": {"status": "blocked", "reasons": [{"code": "TOLD"}]}},
+  {"capability": "test.says@1", "input": {"status": "uncertain"}, "code": 1, "answer": {"status": "uncertain", "reasons": [{"code": "TOLD"}]}},
+  {"capability": "test.says@1", "input": {"status": "pending"}, "code": 3, "answer": {"status": "pending", "reasons": [{"code": "TOLD"}], "operation": {"owner": "test", "id": "7", "observe": "test.show@1"}}},
+  {"capability": "test.says@1", "input": {"status": "error"}, "code": 1, "answer": {"status": "error", "error": {"code": "TOLD"}}},
+  {"capability": "test.says@1", "input": {"status": "none"}, "code": 1, "answer": {"status": "error", "error": {"code": "IMPLEMENTATION_FAILED", "message": "It gave no valid answer"}}},
+  {"capability": "reflect.validate@1", "input": {"capability": "text.trim@1", "input": {"text": 1}}, "code": 0, "answer": {"status": "ok", "resultType": "reflect.verdict@1", "result": {"valid": false, "message": "Expected string", "path": "/text"}}},
+  {"capability": "reflect.describe@1", "input": {"capability": "test.hidden@1"}, "code": 1, "answer": {"status": "error", "error": {"code": "UNKNOWN_CAPABILITY", "message": "No such capability here"}}}
+]

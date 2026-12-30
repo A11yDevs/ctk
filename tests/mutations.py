@@ -27,10 +27,12 @@ MUTATIONS = [  # (name, file, was, becomes)
     ("11 a word of another type is ignored", "schema.py", "need(not others,", "need(True,"),
     ("12 pending without an operation", "service.py", 'if status == "pending":\n                raise', "pass"),
     ("13 the message of an exception", "service.py", '"It gave no valid answer")', "str(exc))"),
+    ("14 an error on the output with --value", "cli.py", "        _write(stderr, _json(answer))\n", "        _write(stdout, _json(answer))\n"),
     ("15 what has no mediation is visible", "service.py", 'return "hidden: there is no mediation", None', "return None"),
     ("15 what failed is visible", "service.py", 'return "hidden: the mediation failed", exc', "return None"),
     ("15 what is almost True is visible", "service.py", "deepcopy(binding.descriptor)) is True else", "deepcopy(binding.descriptor)) else"),
     ("16 a neutral binding with an effect", "registry.py", "or binding.neutral and binding.effect != QUERY", ""),
+    ("17 observed ends with 0 with --value", "cli.py", "code = code or 1", "pass"),
     ("18 a fraction in minimum", "schema.py", 'need(_is(schema[key], "integer"), f"{key} is an integer")', 'need(_is(schema[key], "number"), f"{key} is an integer")'),
     ("18 the digest tells 1.0 from 1", "schema.py", "        return int(number)\n", "        return float(number)\n"),
     ("19 a prefix is a namespace", "reflection.py", """removesuffix('.')}.\"""", """removesuffix('.')}\""""),
@@ -49,6 +51,10 @@ MUTATIONS = [  # (name, file, was, becomes)
     ("C1-23 a hidden replacement is told", "reflection.py", 'if "replacement" in old and', "if False and"),
     ("C1-17 an empty text is no reasons", "service.py", "if type(said.reasons) not in (tuple, list):", "if False:"),
     ("C1-26 an open object takes nothing", "reflection.py", 'if schema.get("additionalProperties", True) and', "if False and"),
+    ("C1-27 a repeated option", "cli.py", "if option in options:", "if False:"),
+    ("C1-27 a bad JSON tells what is hidden", "service.py", "            if isinstance(value, NotData):\n                raise value\n            value", "            value"),
+    ("C1-34 a terminal obeys a value", "cli.py", "c if c.isprintable() or", "c if True or"),
+    ("C1-33 the core loads the command line", "__init__.py", "from .outcome import", "from .cli import main\nfrom .outcome import"),
     ("C1-12 an example is not checked", "registry.py", 'enumerate(shown.get("examples", ()))', "enumerate(())"),
 ]
 
@@ -56,9 +62,10 @@ MUTATIONS = [  # (name, file, was, becomes)
 def tests(mutation: tuple[str, str, str, str] | None) -> tuple[int, str]:
     """The code that pytest ends with, on a copy of the repository, and its last line."""
     with tempfile.TemporaryDirectory() as place:
-        for name in ("src", "tests"):
+        for name in ("src", "tests", "examples"):
             shutil.copytree(ROOT / name, Path(place, name), ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
-        shutil.copy(ROOT / "pyproject.toml", place)
+        for name in ("pyproject.toml", "README.md"):
+            shutil.copy(ROOT / name, place)
         if mutation:
             _, file, was, becomes = mutation
             path = Path(place, "src/ctk", file)
