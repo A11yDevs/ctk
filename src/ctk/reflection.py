@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import shlex
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Mapping
 from typing import Any
 
 from .outcome import UNKNOWN, Call, Outcome
@@ -26,18 +26,23 @@ TYPES = {
 }
 
 Find = Callable[[Any, str], Binding | None]
-Visible = Callable[[Any], list[Binding]]
+Visible = Callable[..., list[Binding]]  # of a context, and maybe only of some names
 Schema = Callable[[str], dict[str, Any]]
 
 
 def reflection(find: Find, visible: Visible, schema: Schema) -> Provider:
-    def shown(binding: Binding, call: Call) -> dict[str, Any]:
-        """The descriptor, without the name of a replacement that the caller does not see."""
+    def shown(binding: Binding, seen: Container[str]) -> dict[str, Any]:
+        """The descriptor, without the name of a replacement that is not among the ones that the caller sees."""
         told = dict(binding.descriptor)
         old = told.get("deprecated", {})
-        if "replacement" in old and find(call.context, old["replacement"]) is None:
+        if "replacement" in old and old["replacement"] not in seen:
             told["deprecated"] = {"message": old["message"]}
         return told
+
+    def alone(binding: Binding, call: Call) -> dict[str, Any]:
+        """The same, when nothing else was looked at yet."""
+        other = binding.descriptor.get("deprecated", {}).get("replacement")
+        return shown(binding, [one.descriptor["id"] for one in visible(call.context, (other,))] if other else ())
 
     def types(told: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
         names = {key: told[f"{key}Type"] for key in ("input", "output", "details") if f"{key}Type" in told}
@@ -48,7 +53,8 @@ def reflection(find: Find, visible: Visible, schema: Schema) -> Provider:
         return {**{k: v for k, v in told.items() if k != "examples"}, "types": {k: t["digest"] for k, t in types(told).items()}}
 
     def listed(value: Mapping[str, Any], call: Call) -> Any:
-        seen = [shown(binding, call) for binding in visible(call.context)]
+        found = {binding.descriptor["id"]: binding for binding in visible(call.context)}  # each is asked for once
+        seen = [shown(binding, found) for binding in found.values()]
         inside = f"{value['namespace'].removesuffix('.')}." if "namespace" in value else ""
         return {"digest": digest([of_catalog(told) for told in seen]), "capabilities": [
             {"id": told["id"], "description": told["description"], "class": told["effects"]["class"], "deprecated": "deprecated" in told}
@@ -61,7 +67,7 @@ def reflection(find: Find, visible: Visible, schema: Schema) -> Provider:
         return run
 
     def described(binding: Binding, value: Mapping[str, Any], call: Call) -> Any:
-        told = shown(binding, call)
+        told = alone(binding, call)
         return {"capability": told, **types(told)}
 
     def validated(binding: Binding, value: Mapping[str, Any], call: Call) -> Any:
@@ -69,7 +75,7 @@ def reflection(find: Find, visible: Visible, schema: Schema) -> Provider:
         return {"valid": found is None, **({} if found is None else {k: v for k, v in found._asdict().items() if v is not None})}
 
     def helped(binding: Binding, value: Mapping[str, Any], call: Call) -> Any:
-        return {"text": _help(shown(binding, call), schema)}
+        return {"text": _help(alone(binding, call), schema)}
 
     def one(name: str, takes: str, gives: str, run: Callable[..., Any | Outcome], description: str, example: Mapping[str, Any]) -> Binding:
         return Binding({"id": name, "descriptorVersion": 1, "description": description, "inputType": takes, "outputType": gives,
@@ -99,11 +105,16 @@ def _help(told: Mapping[str, Any], schema: Schema) -> str:
 
 
 def _fields(schema: Mapping[str, Any]) -> list[str]:
-    if "properties" not in schema:
+    """One line for each property; or the kind, of what is not an object or is one of some values."""
+    kinds = schema.get("type", ())
+    if "enum" in schema or "const" in schema or "object" not in ([kinds] if isinstance(kinds, str) else kinds):
         return [f"  {_kind(schema)}"]
-    required = schema.get("required", ())
-    return [f"  {name}: {_kind(inner)}{'' if name in required else ', optional'}{'. ' + inner['description'] if 'description' in inner else ''}"
-            for name, inner in schema["properties"].items()] + [f"  {name}: any value" for name in required if name not in schema["properties"]] or ["  nothing"]
+    known, required = schema.get("properties", {}), schema.get("required", ())
+    lines = [f"  {name}: {_kind(inner)}{'' if name in required else ', optional'}{'. ' + inner['description'] if 'description' in inner else ''}"
+             for name, inner in known.items()] + [f"  {name}: any value" for name in required if name not in known]
+    if schema.get("additionalProperties", True) and schema.get("maxProperties", len(required) + 1) > len(required):
+        lines.append("  any other property" if lines else "  any property")
+    return (lines or ["  nothing"]) + (["  or null, in place of the object"] if "null" in kinds else [])
 
 
 def _kind(schema: Mapping[str, Any]) -> str:

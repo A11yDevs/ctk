@@ -201,6 +201,7 @@ BAD_ASKS = [None, {}, {**ASK, "id": ""}, {**ASK, "owner": 1}, {**ASK, "more": "a
     Outcome("error"), Outcome("error", reasons=WHY + WHY), Outcome("denied"), Outcome("refused"),
     Outcome("unknown", reasons=({"message": "no code"},)), Outcome("unknown", reasons=({"code": ""},)), Outcome("unknown", reasons=("CODE",)),
     Outcome("unknown", reasons=({"code": "A", "path": ""},)), Outcome("error", reasons=({"code": "A", "more": 1},)), Outcome("unknown", reasons=None),
+    *(Outcome(status, *result, reasons=none) for status, result in (("ok", [GOOD]), ("observed", [])) for none in (None, "", {}, 0, iter(()))),
     Outcome("unknown", details={"left": "1"}), Outcome("unknown", details=None), Outcome("unknown", details=len),
     *(Outcome(status, reasons=WHY, operation=ASK) for status in ("observed", "denied", "refused", "unknown", "blocked", "error")),
     *(Outcome("pending", operation=ask) for ask in BAD_ASKS)], ids=repr)

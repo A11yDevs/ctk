@@ -94,6 +94,8 @@ class Service:
         status = said.status
         if type(status) is not str or status not in STATUSES:
             raise ValueError("not a status")
+        if type(said.reasons) not in (tuple, list):  # an empty text would pass for no reasons
+            raise ValueError("reasons are a tuple")
         told: dict[str, Any] = {"protocol": 1, "capability": name, "status": status}
         if status == "ok":
             if said.reasons or said.details is not ... or said.operation is not None:
@@ -152,9 +154,10 @@ class Service:
             self._tell(name, *why)
         return None if why else binding
 
-    def _visible(self, context: Any) -> list[Binding]:
+    def _visible(self, context: Any, names: Iterable[str] | None = None) -> list[Binding]:
+        """The ones that are there for this call, of ``names`` or of all. Each is asked for once."""
         found = []
-        for name in self._registry.ids():
+        for name in self._registry.ids() if names is None else names:
             binding = self._registry.binding(name)
             why = self._hidden(context, binding)  # type: ignore[arg-type]
             if why is None:

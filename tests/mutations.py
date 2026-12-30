@@ -47,6 +47,8 @@ MUTATIONS = [  # (name, file, was, becomes)
     ("C1-17 details of any type", "service.py", 'of_type(said.details, "detailsType")', "snapshot(said.details)"),
     ("C1-19 the mediation changes the value", "service.py", "deepcopy(value))", "value)"),
     ("C1-23 a hidden replacement is told", "reflection.py", 'if "replacement" in old and', "if False and"),
+    ("C1-17 an empty text is no reasons", "service.py", "if type(said.reasons) not in (tuple, list):", "if False:"),
+    ("C1-26 an open object takes nothing", "reflection.py", 'if schema.get("additionalProperties", True) and', "if False and"),
     ("C1-12 an example is not checked", "registry.py", 'enumerate(shown.get("examples", ()))', "enumerate(())"),
 ]
 

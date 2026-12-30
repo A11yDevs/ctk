@@ -113,6 +113,40 @@ def test_c1_23_what_failed_in_a_list_is_told_to_the_host():
     assert ("text.deep.cut@2", "hidden: the mediation failed") in told
 
 
+def test_c1_23_a_list_asks_once_for_each_and_a_hidden_replacement_is_no_news():
+    class Counts(Shows):
+        def visible(self, context, descriptor):
+            asked_for.append(descriptor["id"])
+            return super().visible(context, descriptor)
+    asked_for, told = [], []
+    hidden = [made("text.secret@1", neutral=False), *(made(f"text.old{n}@1", deprecated={"message": "Old.", "replacement": "text.secret@1"}) for n in range(3))]
+    for mediation, times in ((Counts(), 1), (Counts("text.secret@1"), 1), (None, 0)):
+        served = service(*hidden, mediation=mediation, diagnose=lambda *all: told.append(all))
+        for name, value in (("list", {}), ("describe", {"capability": "text.old0@1"}), ("help", {"capability": "text.old0@1"})):
+            asked_for.clear()
+            asked(served, name, value)
+            assert asked_for == ["text.secret@1"] * times and told == []
+
+
+def test_c1_23_a_mediation_that_changes_its_mind_gives_one_answer():
+    class Once(Shows):
+        def visible(self, *_):
+            self.names = (*self.names, 1)
+            return len(self.names) == 1
+    old = made("text.old@1", deprecated={"message": "Old.", "replacement": "text.secret@1"})
+    both = (made("text.secret@1", neutral=False), old)
+    assert asked(service(*both, mediation=Once()), "list", {}) == asked(service(*both, mediation=Shows("text.secret@1")), "list", {})
+
+
+@pytest.mark.parametrize("name", ["list", "describe"])
+def test_c1_23_a_replacement_that_could_not_be_judged_is_told(name):
+    told = []
+    served = service(made("text.secret@1", neutral=False), made("text.old@1", deprecated={"message": "Old.", "replacement": "text.secret@1"}),
+                     mediation=Fails(), diagnose=lambda *all: told.append(all[:2]))
+    asked(served, name, {} if name == "list" else {"capability": "text.old@1"})
+    assert told == [("text.secret@1", "hidden: the mediation failed")]
+
+
 # C1-24
 
 @pytest.mark.parametrize("value, found", [
@@ -179,8 +213,21 @@ def test_c1_26_help_is_made_from_the_contract():
     assert text.splitlines() == [
         "text.trim@1 (query)", "About text.trim@1.", "Deprecated: Old.", "Time limit: 9 ms", "Input: text.value@1", "  text: string. Any text",
         "  times: integer or null, optional", '  how: one of "a", null, optional', "Output: text.size@1", "  number",
-        "Details, when there is no result: text.why@1", "  object", "Example: text.trim@1 '{\"text\": \"it'\"'\"'s\"}'"]
+        "Details, when there is no result: text.why@1", "  any property", "Example: text.trim@1 '{\"text\": \"it'\"'\"'s\"}'"]
     assert shlex.split(text.splitlines()[-1])[1:] == ["text.trim@1", '{"text": "it\'s"}']
+
+
+@pytest.mark.parametrize("schema, lines", [
+    ({"type": "object", "properties": {}}, ["any property"]), ({"type": "object"}, ["any property"]),
+    ({"type": "object", "additionalProperties": False}, ["nothing"]), ({"type": "object", "maxProperties": 0}, ["nothing"]),
+    ({"type": "object", "required": ["x"]}, ["x: any value", "any other property"]),
+    ({"type": "object", "required": ["x"], "maxProperties": 1}, ["x: any value"]),
+    ({"type": ["object", "null"], "properties": {"a": {"type": "string"}}, "additionalProperties": False}, ["a: string, optional", "or null, in place of the object"]),
+    ({"type": ["null", "array"]}, ["null or array"]), ({"const": {"a": 1}}, ['one of {"a": 1}']), ({"type": "object", "enum": [{}]}, ["one of {}"])])
+def test_c1_26_help_says_what_the_type_takes(schema, lines):
+    served = service(made("text.trim@1"), types={**TYPES, "text.value@1": schema})
+    text = asked(served, "help", {"capability": "text.trim@1"})["text"].splitlines()
+    assert text[text.index("Input: text.value@1") + 1:text.index("Output: text.size@1")] == [f"  {line}" for line in lines]
 
 
 def test_rc_17_a_new_provider_is_in_everything_without_a_change():
