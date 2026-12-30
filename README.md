@@ -4,7 +4,7 @@ A domain-independent toolkit for building **reflective, typed, and composable ca
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Project status:** Early design and prototyping. CTK is being developed incrementally. Version 0.2.0 registers, describes, validates, invokes and composes queries, from a command line and from Python; [Use it now](#use-it-now) shows how. The other examples below illustrate the intended architecture and interfaces, not an implemented or stable API.
+> **Project status:** Early design and prototyping. CTK is being developed incrementally. Version 0.3.0 registers, describes, validates, invokes and composes queries, from a command line and from Python, and invokes what has a local effect when the host offers it; [Use it now](#use-it-now) shows how. The other examples below illustrate the intended architecture and interfaces, not an implemented or stable API.
 
 ## Why CTK?
 
@@ -57,7 +57,19 @@ client.invoke("words.count@1", {"text": "one two"})["result"]  # {'count': 2}
 - **The JSON is given once,** as an argument or on the input. If both have something the command is refused. The input is not waited for, so what another program writes there later is not noticed; inside a loop that reads a file, add `</dev/null`.
 - **A capability that is not `neutral` needs a host.** Without a `context` and a `mediation`, given to `Service`, it is not there: not to be invoked, listed or described.
 - **A time limit is not enforced here.** The implementation gets `timeout_ms` in its second argument, and has to keep to it.
-- **Only queries are invoked.** One with effects can be registered and described, and is refused.
+- **Only queries are invoked, unless the host offers more.** See [below](#invoke-what-has-a-local-effect). One with another effect can be registered and described, and is refused.
+
+### Invoke what has a local effect
+
+A capability of class `local` records something of the host itself. It is done only if all of these are there, and none of them replaces another:
+
+1. **The host offers the class:** `Service([...], offers=(QUERY, LOCAL))`. The default is only queries, and `sensitive` cannot be offered.
+2. **The caller asks for the execution, in each call:** `client.invoke(name, value, execute=True)`, or `main(service, execute=True)`, where the host decides how its command line says it. Without it the answer is `refused`, with `EXECUTE_REQUIRED`. It is an intention, and no authority.
+3. **The mediation of the host has nothing against it.**
+
+- **A failure after it ran is `uncertain`,** with `IMPLEMENTATION_FAILED`, and not an `error`: it may have been done. Look before asking again. An implementation that knows more says it, with an `Outcome` of its own and the `operation` to observe.
+- **It is called once.** Nothing is repeated, cancelled or undone here, and one that took long is still what it said.
+- **It is never a step of a composition,** and does not go with `--value`.
 
 ### Compose
 

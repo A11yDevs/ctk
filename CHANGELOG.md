@@ -1,5 +1,15 @@
 # Changes
 
+## 0.3.0
+
+For the first part of slice C3a of the SEP-0005: a host can offer capabilities with a `local` effect. Protocol 1 and schema profile 1.
+
+- `Service(..., offers=(QUERY, LOCAL))`. The default is only queries. Offering `sensitive` is an error.
+- `Service.invoke(..., execute=True)`, `Client.invoke(..., execute=True)` and `ctk.cli.main(..., execute=True)`: the caller asks for the execution. Without it, `refused` with the new code `EXECUTE_REQUIRED`.
+- **A `local` capability that fails after it ran is `uncertain`,** with `IMPLEMENTATION_FAILED`. A query that fails is still an `error`.
+- With an execution, the command line refuses `--value`.
+- A host that offers only queries gets the same answers, messages and digests as in 0.2.0. Compositions still have only queries.
+
 ## 0.2.0
 
 Slice C2 of the SEP-0005: composition of queries. Protocol 1 and schema profile 1.

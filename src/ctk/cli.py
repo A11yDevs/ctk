@@ -21,11 +21,12 @@ class BadUse(ValueError):
 
 
 def main(service: Service, argv: Sequence[str] | None = None, *, stdin: TextIO | None = None, stdout: TextIO | None = None,
-         stderr: TextIO | None = None, prog: str | None = None) -> int:
+         stderr: TextIO | None = None, prog: str | None = None, execute: bool = False) -> int:
     """Answer one command, and return the code to exit with.
 
     The output has the envelope, or the bare result with ``--value``; everything that is not an answer goes to the error output.
-    A value given twice, as an argument and on the input, is refused.
+    A value given twice, as an argument and on the input, is refused. ``execute`` is the intention of the caller, which the host
+    reads in its own way, and it is no option here. It does not go with ``--value``: what records does not feed a pipe.
     """
     argv = sys.argv[1:] if argv is None else argv
     stdin, stdout, stderr = stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr
@@ -36,6 +37,8 @@ def main(service: Service, argv: Sequence[str] | None = None, *, stdin: TextIO |
         name, options, given = _parse(argv)
         if "--help" in options:
             return _help(service, "reflect.help@1", {"capability": name}, lambda found: found["text"], stdout, stderr)
+        if execute and "--value" in options:
+            raise BadUse("--value is for queries, and does not go with an execution")
         if given is None and (stdin is None or stdin.isatty()):
             raise BadUse("give the JSON as an argument or on the input")
         if given is not None and _has_more(stdin):
@@ -47,7 +50,7 @@ def main(service: Service, argv: Sequence[str] | None = None, *, stdin: TextIO |
         value: Any = loads(_read(stdin) if given is None else given)
     except NotData as exc:
         value = exc  # the service says it, and only of a capability that is there
-    answer = service.invoke(name, value)
+    answer = service.invoke(name, value, execute=execute)
     code = CODES.get(answer["status"], 1)
     if "--value" not in options:
         _write(stdout, human(answer) if options.get("--format") == "human" else _json(answer))
