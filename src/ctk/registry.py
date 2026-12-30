@@ -12,18 +12,19 @@ ID = re.compile(r"[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+@[1-9][0-9]*")
 QUERY, LOCAL, SENSITIVE = "query", "local", "sensitive"
 
 
-def _closed(required: str, **properties: Any) -> dict[str, Any]:
+def closed(required: str, **properties: Any) -> dict[str, Any]:
+    """The schema of an object that has only these properties."""
     return {"type": "object", "properties": properties, "required": required.split(), "additionalProperties": False}
 
 
 TEXT = {"type": "string"}
-DESCRIPTOR = checked_schema(_closed(
+DESCRIPTOR = checked_schema(closed(
     "id descriptorVersion description inputType outputType effects",
     id=TEXT, descriptorVersion={"const": 1}, description=TEXT, inputType=TEXT, outputType=TEXT, detailsType=TEXT,
-    effects=_closed("class", **{"class": {"enum": [QUERY, LOCAL, SENSITIVE]}}, purity={"const": "pure"}, deterministic={"type": "boolean"}),
-    limits=_closed("", timeoutMs={"type": "integer", "minimum": 1}),
+    effects=closed("class", **{"class": {"enum": [QUERY, LOCAL, SENSITIVE]}}, purity={"const": "pure"}, deterministic={"type": "boolean"}),
+    limits=closed("", timeoutMs={"type": "integer", "minimum": 1}),
     examples={"type": "array"},
-    deprecated=_closed("message", message=TEXT, replacement=TEXT)))
+    deprecated=closed("message", message=TEXT, replacement=TEXT)))
 
 
 class RegistryError(ValueError):

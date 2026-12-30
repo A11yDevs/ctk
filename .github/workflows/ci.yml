@@ -52,4 +52,4 @@ jobs:
           python -m venv "$RUNNER_TEMP/empty"
           "$RUNNER_TEMP/empty/bin/pip" install --no-index dist/*.whl
           cd "$RUNNER_TEMP"
-          empty/bin/python -I -c "import ctk; ctk.Registry([])"
+          empty/bin/python -I -c "import ctk; assert ctk.Service([]).invoke('reflect.list@1', {})['status'] == 'ok'"
