@@ -257,10 +257,16 @@ def test_c2_11_a_limit_that_was_reached_is_not_a_result(monkeypatch, ms, status,
                           "reasons": [{"code": "TIME_LIMIT", "message": "The limit of 100 ms was reached"}]}
 
 
-def test_c2_11_what_a_late_step_says_is_kept(monkeypatch):
-    clock = Clock(monkeypatch)
-    host = Host(says={"a.first@1": lambda value: clock.takes(500)(Outcome("pending", operation=ASK))})
-    assert host.run(definition("a.first@1", timeout=100))["operation"] == ASK
+@pytest.mark.parametrize("name", ENDS)
+@pytest.mark.parametrize("names", [("a.odd@1",), ("a.odd@1", "a.last@1")], ids=["last", "first"])
+def test_c2_11_only_an_ok_is_lost_by_being_late(monkeypatch, name, names):
+    answers = []
+    for ms in (0, 500):
+        clock = Clock(monkeypatch)
+        host = Host(says={"a.odd@1": lambda value: clock.takes(ms)(ENDS[name][0])}, odd={"detailsType": "a.why@1"})
+        answers.append(host.run(definition(*names, timeout=100)))
+        assert host.names() == ["a.odd@1"]
+    assert answers[0] == answers[1] and answers[0]["status"] != "ok"
 
 
 def test_c2_12_a_step_that_keeps_or_changes_its_value_changes_nothing():

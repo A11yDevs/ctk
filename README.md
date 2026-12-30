@@ -112,8 +112,8 @@ client.run(clean, {"text": "  hello  "})["result"]  # {'text': 'hello'}
 A host can install one as a capability of its own, with `Binding(descriptor, QUERY, definition=clean)`: `text.clean@1` is this one. [examples/documents.py](examples/documents.py) has another, over two domains.
 
 - **Only queries are composed,** at every level. Each step is a whole call: the host is asked about each one, and each value is validated.
-- **The first answer that is not `ok` ends it.** It becomes the answer of the composition, with `step`, the way to the step that gave it. A step that is not the last and only observed gives `blocked`, with `NO_RESULT` before its own reasons.
-- **`maxCalls` counts the calls of every level,** up to 64, with up to 16 steps in each. **`timeoutMs` is seen between steps:** each one is told the time that is left, nobody is interrupted, and when the time is over the answer is `unknown`.
+- **The first answer that is not `ok` ends it.** It becomes the answer of the composition, with `step`, the way to the step that gave it. An error of the composition as a whole has no `step`. A step that is not the last and only observed gives `blocked`, with `NO_RESULT` before its own reasons.
+- **`maxCalls` counts the calls of every level,** up to 64, with up to 16 steps in each. **`timeoutMs` is seen between steps:** each one is told the time that is left, nobody is interrupted, and a result that comes after the limit is not given: the answer is `unknown`. Any other answer of a late step is kept.
 - **An installed composition is seen only by who sees all of its steps.** It is not a way to give access to them.
 
 ## What is a capability?

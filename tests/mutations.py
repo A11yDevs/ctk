@@ -73,6 +73,7 @@ MUTATIONS = [  # (name, file, was, becomes)
     ("C2 11 a composition runs what a value says", "registry.py", "if name == RUN:", "if False:"),
     ("C2 12 neutral over what is not", "registry.py", "if binding.neutral and not used.neutral:", "if False:"),
     ("C2 13 the time is not seen", "service.py", "if left <= 0:", "if False:"),
+    ("C2 13 the time hides what a step said", "service.py", "            if answer[\"status\"] != \"ok\":\n                return self._at", "            if answer[\"status\"] != \"ok\" and (monotonic_ns() - start) // 1_000_000 < limit:\n                return self._at"),
     ("C2 13 a step gets the whole time", "service.py", '["capability"], value, left)', '["capability"], value, limit)'),
     ("C2 13 the time of the outer one is lost", "service.py", '.get("timeoutMs"), within))', '.get("timeoutMs")))'),
     ("C2 14 the input is not of the definition", "service.py", 'if bad := problem(value["input"], self._registry.schema(definition["inputType"]), "/input"):', "if bad := None:"),
