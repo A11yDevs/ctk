@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 from .outcome import UNKNOWN, Call, Outcome
 from .reflection import own
-from .registry import ID, QUERY, Binding, Provider, Registry, Wrong
+from .registry import ID, LOCAL, QUERY, Binding, Provider, Registry, Wrong
 from .schema import NotData, checked_schema, closed, problem, snapshot
 
 STATUSES = ("ok", "observed", "denied", "refused", "unknown", "blocked", "pending", "uncertain", "error")
@@ -43,17 +43,25 @@ class Service:
     """The capabilities of some providers, and the ones that describe and compose them.
 
     ``context`` is asked at each call who is calling, and the caller has no way to say it. Without it, or without ``mediation``,
-    only the neutral capabilities are there. ``diagnose`` is told what an answer does not say.
+    only the neutral capabilities are there. ``diagnose`` is told what an answer does not say. ``offers`` are the classes of effect
+    that can be invoked here: queries, and maybe what is ``local``. It authorizes nothing: the caller has to ask for the
+    execution too, and the mediation to have nothing against it.
     """
 
     def __init__(self, providers: Iterable[Provider], *, mediation: Mediation | None = None, context: Callable[[], Any] | None = None,
-                 diagnose: Diagnose | None = None):
+                 diagnose: Diagnose | None = None, offers: Iterable[str] = (QUERY,)):
+        self._offers = frozenset(offers)
+        if not {QUERY} <= self._offers <= {QUERY, LOCAL}:
+            raise ValueError("a host offers queries, and maybe what is local")
         self._mediation, self._context, self._diagnose = mediation, context, diagnose
         core = own(self._find, self._visible, lambda name: self._registry.schema(name), self._wrong, self._compose)
         self._registry = Registry((core, *providers))
 
-    def invoke(self, capability: str, value: Any) -> dict[str, Any]:
+    def invoke(self, capability: str, value: Any, *, execute: bool = False) -> dict[str, Any]:
         """The envelope of the answer. The first thing that is wrong decides it, in the order of the lines below.
+
+        ``execute``: the caller asks for what is ``local`` to be done, and only ``True`` says it. It is an intention and no
+        authority, it changes nothing of a query, and it does not reach the steps of a composition.
 
         An interface that could not read the value gives the ``NotData`` in its place, so that the order is kept.
         """
@@ -62,9 +70,9 @@ class Service:
         except NotData:
             name = None
         name = name if isinstance(name, str) else ""
-        return self._answer(self._who(name), name, value)
+        return self._answer(self._who(name), name, value, execute=execute)
 
-    def _answer(self, context: Any, name: str, value: Any, within: int | None = None) -> dict[str, Any]:
+    def _answer(self, context: Any, name: str, value: Any, within: int | None = None, *, execute: bool = False) -> dict[str, Any]:
         """``within`` is the time that a composition has left for this step."""
         binding = self._find(context, name)
         if binding is None:
@@ -85,8 +93,11 @@ class Service:
         if found := problem(value, self._registry.schema(shown["inputType"])):
             return end("error", "INVALID_INPUT", found.message, path=found.path,
                        **({} if found.property is None else {"property": found.property}))
-        if binding.effect != QUERY:
-            return end("refused", "NOT_OFFERED", "Only queries can be invoked")
+        if binding.effect not in self._offers:
+            return end("refused", "NOT_OFFERED", "Only queries can be invoked" if LOCAL not in self._offers else
+                       f"What is {binding.effect} cannot be invoked here")
+        if binding.effect != QUERY and execute is not True:
+            return end("refused", "EXECUTE_REQUIRED", "It has an effect, and its execution was not asked for")
         if not binding.neutral:
             try:
                 against = self._mediation.decide(context, deepcopy(shown), deepcopy(value))  # type: ignore[union-attr]
@@ -105,6 +116,8 @@ class Service:
             return self._envelope(name, shown, said if isinstance(said, Outcome) else Outcome("ok", said))
         except FAILURES as exc:
             self._tell(name, "the implementation gave no valid answer", exc)
+            if binding.effect != QUERY:  # it ran, and may have done it: an error would be taken for nothing done
+                return end("uncertain", "IMPLEMENTATION_FAILED", "It gave no valid answer, and it may have had its effect")
             return end("error", "IMPLEMENTATION_FAILED", "It gave no valid answer")
 
     def _wrong(self, context: Any, definition: Mapping[str, Any]) -> Wrong | None:

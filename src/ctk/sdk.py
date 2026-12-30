@@ -13,8 +13,9 @@ class Client:
     def __init__(self, service: Service):
         self._service = service
 
-    def invoke(self, capability: str, value: Any) -> dict[str, Any]:
-        return self._service.invoke(capability, value)
+    def invoke(self, capability: str, value: Any, *, execute: bool = False) -> dict[str, Any]:
+        """``execute`` asks for a capability with a ``local`` effect to be done. It authorizes nothing."""
+        return self._service.invoke(capability, value, execute=execute)
 
     def list(self, **filters: str) -> dict[str, Any]:
         """``namespace`` and ``class`` filter it. The second is a word of Python: give it as ``**{"class": "query"}``."""
