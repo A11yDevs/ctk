@@ -1,4 +1,4 @@
-"""Change the code in one place at a time, and see that a test fails. The numbers are the ones of the specification of C1, 8."""
+"""Change the code in one place at a time, and see that a test fails. The numbers are the ones of the specifications: C1, 8, and C2, 9."""
 from __future__ import annotations
 
 import shutil
@@ -58,6 +58,36 @@ MUTATIONS = [  # (name, file, was, becomes)
     ("C1-34 a terminal obeys a value", "cli.py", "c if c.isprintable() or lines", "c if True or lines"),
     ("C1-33 the core loads the command line", "__init__.py", "from .outcome import", "from .cli import main\nfrom .outcome import"),
     ("C1-12 an example is not checked", "registry.py", 'enumerate(shown.get("examples", ()))', "enumerate(())"),
+    ("C2 1 check runs", "service.py", "        return self._registry.wrong(definition, lambda", "        self._answer(context, definition[\"steps\"][0][\"capability\"], {\"text\": \"x\"})\n        return self._registry.wrong(definition, lambda"),
+    ("C2 2 an effect is composed", "registry.py", "if binding.effect != QUERY:\n                return Wrong(", "if False:\n                return Wrong("),
+    ("C2 3 types are not compared", "registry.py", """if binding.descriptor["inputType"] != carried:""", "if False:"),
+    ("C2 3 types are compared by their form", "registry.py", """if binding.descriptor["inputType"] != carried:""", """if self._types[binding.descriptor["inputType"]] != self._types.get(carried):"""),
+    ("C2 4 what is not ok feeds the next", "service.py", 'if answer["status"] != "ok":\n                return self._at', 'if answer["status"] == "error":\n                return self._at'),
+    ("C2 5 observed in the middle looks done", "service.py", 'if answer["status"] == "observed" and', "if False and"),
+    ("C2 6 a hidden step is told", "service.py", "lambda name: self._find(context, name, known))", "self._registry.binding)"),
+    ("C2 7 an installed one shows more than its steps", "service.py", "if known[name] is None and binding.definition is not None else ()", "if False else ()"),
+    ("C2 8 run trusts a check", "service.py", "if found := self._wrong(call.context, definition):", "if found := None:"),
+    ("C2 9 the steps are not mediated", "service.py", "        if not binding.neutral:\n", "        if not binding.neutral and within is None:\n"),
+    ("C2 10 calls of the first level only", "registry.py", "calls + 1 + self._calls.get(name, 0)", "calls + 1"),
+    ("C2 10 calls of two levels only", "registry.py", "sum(1 + self._calls.get(used, 0) for", "sum(1 for"),
+    ("C2 11 a composition runs what a value says", "registry.py", "if name == RUN:", "if False:"),
+    ("C2 12 neutral over what is not", "registry.py", "if binding.neutral and not used.neutral:", "if False:"),
+    ("C2 13 the time is not seen", "service.py", "if left <= 0:", "if False:"),
+    ("C2 13 the time hides what a step said", "service.py", "            if answer[\"status\"] != \"ok\":\n                return self._at", "            if answer[\"status\"] != \"ok\" and (monotonic_ns() - start) // 1_000_000 < limit:\n                return self._at"),
+    ("C2 13 a step gets the whole time", "service.py", '["capability"], value, left)', '["capability"], value, limit)'),
+    ("C2 13 the time of the outer one is lost", "service.py", '.get("timeoutMs"), within))', '.get("timeoutMs")))'),
+    ("C2 14 the input is not of the definition", "service.py", 'if bad := problem(value["input"], self._registry.schema(definition["inputType"]), "/input"):', "if bad := None:"),
+    ("C2 15 the inner way is lost", "service.py", '[step, *answer.get("step", ())]', "[step]"),
+    ("C2 16 a function is a step", "composition.py", "if type(id) is not str or type(capability) is not str:", "if False:"),
+    ("C2 17 a cycle", "registry.py", "ready = [name for name in waiting if not any(used in waiting for used in uses(name))]", "ready = list(waiting)"),
+    ("C2 18 purity is only a word", "registry.py", 'if "purity" in says and "purity" not in does or', "if"),
+    ("C2 19 a step from anywhere", "registry.py", 'if at in seen or step["from"] != last:', "if at in seen:"),
+    ("C2 19 an id twice", "registry.py", 'if at in seen or step["from"] != last:', 'if step["from"] != last:'),
+    ("C2 13 the digest does not see a composition", "reflection.py", "for k, t in types(told).items()}, **composition(binding)}", "for k, t in types(told).items()}}"),
+    ("C2 10 what the step said is lost", "service.py", '*answer["reasons"]]}', "]}"),
+    ("C2 19 what was built changes", "composition.py", "MappingProxyType(snapshot(dict(limits)))", "snapshot(dict(limits))"),
+    ("C2 20 the builder takes any form", "composition.py", "if found := problem(made.to_definition(), DEFINITION):", "if found := None:"),
+    ("C2 20 the registry gives the composition that it holds", "registry.py", "definition=deepcopy(found.definition)", "definition=found.definition"),
 ]
 
 

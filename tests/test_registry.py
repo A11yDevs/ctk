@@ -182,4 +182,4 @@ def test_rc_17_the_core_imports_only_itself_and_the_standard_library():
 def test_c1_33_importing_the_package_loads_only_the_core():
     code = "import sys, ctk; print(*sorted(name for name in sys.modules if name.partition('.')[0] == 'ctk'))"
     loaded = subprocess.run([sys.executable, "-c", code], env={"PYTHONPATH": str(Path(ctk.__file__).parents[1])}, capture_output=True, text=True, check=True)
-    assert loaded.stdout.split() == ["ctk", "ctk.outcome", "ctk.reflection", "ctk.registry", "ctk.schema", "ctk.service"]
+    assert loaded.stdout.split() == ["ctk", "ctk.composition", "ctk.outcome", "ctk.reflection", "ctk.registry", "ctk.schema", "ctk.service"]

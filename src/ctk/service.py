@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
+from dataclasses import dataclass
+from time import monotonic_ns
 from typing import Any, Protocol
 
 from .outcome import UNKNOWN, Call, Outcome
-from .reflection import reflection
-from .registry import ID, QUERY, Binding, Provider, Registry, closed
-from .schema import NotData, checked_schema, problem, snapshot
+from .reflection import own
+from .registry import ID, QUERY, Binding, Provider, Registry, Wrong
+from .schema import NotData, checked_schema, closed, problem, snapshot
 
 STATUSES = ("ok", "observed", "denied", "refused", "unknown", "blocked", "pending", "uncertain", "error")
 FAILURES = (Exception, SystemExit)  # code that ends the process has failed too. An interrupt is of the person, and goes on
@@ -31,8 +33,14 @@ class Mediation(Protocol):
 Diagnose = Callable[[str, str, BaseException | None], None]  # the capability, what happened, and what was raised
 
 
+@dataclass(frozen=True)
+class _Told:
+    """An answer that is already whole, of a composition. Only its name changes."""
+    answer: dict[str, Any]
+
+
 class Service:
-    """The capabilities of some providers, and the ones that describe them.
+    """The capabilities of some providers, and the ones that describe and compose them.
 
     ``context`` is asked at each call who is calling, and the caller has no way to say it. Without it, or without ``mediation``,
     only the neutral capabilities are there. ``diagnose`` is told what an answer does not say.
@@ -41,8 +49,8 @@ class Service:
     def __init__(self, providers: Iterable[Provider], *, mediation: Mediation | None = None, context: Callable[[], Any] | None = None,
                  diagnose: Diagnose | None = None):
         self._mediation, self._context, self._diagnose = mediation, context, diagnose
-        own = reflection(self._find, self._visible, lambda name: self._registry.schema(name))
-        self._registry = Registry((own, *providers))
+        core = own(self._find, self._visible, lambda name: self._registry.schema(name), self._wrong, self._compose)
+        self._registry = Registry((core, *providers))
 
     def invoke(self, capability: str, value: Any) -> dict[str, Any]:
         """The envelope of the answer. The first thing that is wrong decides it, in the order of the lines below.
@@ -54,7 +62,10 @@ class Service:
         except NotData:
             name = None
         name = name if isinstance(name, str) else ""
-        context = self._who(name)
+        return self._answer(self._who(name), name, value)
+
+    def _answer(self, context: Any, name: str, value: Any, within: int | None = None) -> dict[str, Any]:
+        """``within`` is the time that a composition has left for this step."""
         binding = self._find(context, name)
         if binding is None:
             return self._envelope(name, None, UNKNOWN)
@@ -87,14 +98,61 @@ class Service:
                 self._tell(name, "the mediation did not decide", exc)
                 return end("denied", "MEDIATION_UNAVAILABLE", "Nobody could decide")
         try:
-            said = binding.run(value, Call(context, shown.get("limits", {}).get("timeoutMs")))
+            call = Call(context, _least(shown.get("limits", {}).get("timeoutMs"), within))
+            said = self._steps(binding.definition, value, call) if binding.run is None else binding.run(value, call)  # type: ignore[arg-type]
+            if type(said) is _Told:
+                return {**said.answer, "capability": name}
             return self._envelope(name, shown, said if isinstance(said, Outcome) else Outcome("ok", said))
         except FAILURES as exc:
             self._tell(name, "the implementation gave no valid answer", exc)
             return end("error", "IMPLEMENTATION_FAILED", "It gave no valid answer")
 
+    def _wrong(self, context: Any, definition: Mapping[str, Any]) -> Wrong | None:
+        """Why this caller cannot run a composition. Each capability is asked for once."""
+        known: dict[str, Any] = {}
+        return self._registry.wrong(definition, lambda name: self._find(context, name, known))
+
+    def _compose(self, value: Mapping[str, Any], call: Call) -> Outcome | _Told:
+        """What ``compose.run@1`` does: everything is checked again, whether or not somebody checked it, and then the steps are run."""
+        definition = value["composition"]
+        if found := self._wrong(call.context, definition):
+            said = Outcome("refused", reasons=({"code": found.code, "message": found.message},))
+            return said if found.step is None else self._at(found.step, self._envelope("", None, said))
+        if bad := problem(value["input"], self._registry.schema(definition["inputType"]), "/input"):
+            return Outcome("error", reasons=({"code": "INVALID_INPUT", **{k: v for k, v in bad._asdict().items() if v is not None}},))
+        return self._steps(definition, value["input"], call)
+
+    def _steps(self, definition: Mapping[str, Any], value: Any, call: Call) -> _Told:
+        """Run a definition that was checked. Each step is a whole call, with its visibility, mediation and types, and one context.
+
+        The first answer that is not ``ok`` ends it and feeds nothing. Nobody is interrupted: a step that took too long is seen after it.
+        """
+        start, limit = monotonic_ns(), _least(definition["limits"]["timeoutMs"], call.timeout_ms)
+        left, answer = limit, {}
+        for step in definition["steps"]:
+            answer = self._answer(call.context, step["capability"], value, left)
+            if answer["status"] == "observed" and step["id"] != definition["output"]:  # the rest was not done, and it must not look so
+                answer = {**answer, "status": "blocked", "reasons": [{"code": "NO_RESULT", "message": "The step only observed, and the next one needs a result"},
+                                                                    *answer["reasons"]]}
+            if answer["status"] != "ok":
+                return self._at(step["id"], answer)
+            left = limit - (monotonic_ns() - start) // 1_000_000  # type: ignore[operator]
+            if left <= 0:
+                late = Outcome("unknown", reasons=({"code": "TIME_LIMIT", "message": f"The limit of {limit} ms was reached"},))
+                return self._at(step["id"], self._envelope("", None, late))
+            value = answer["result"]
+        return _Told(answer)
+
+    @staticmethod
+    def _at(step: str, answer: Mapping[str, Any]) -> _Told:
+        """The answer of a step, with the way to it: the outer step comes first."""
+        return _Told({**answer, "step": [step, *answer.get("step", ())]})
+
     def _envelope(self, name: str, shown: Mapping[str, Any] | None, said: Outcome) -> dict[str, Any]:
-        """The only place where an answer is made, of copies. An outcome of another form raises ``ValueError``."""
+        """The only place where an answer is made, of copies. An outcome of another form raises ``ValueError``.
+
+        A composition gives the answer of one of its steps, which was made here too, and adds only ``step``.
+        """
         def of_type(value: Any, key: str) -> Any:
             if shown is None or key not in shown:
                 raise ValueError(f"the descriptor has no {key}")
@@ -142,8 +200,21 @@ class Service:
             self._tell(name, "the host gave no context", exc)
             return None
 
-    def _hidden(self, context: Any, binding: Binding) -> tuple[str, BaseException | None] | None:
-        """Why a capability is not there for this call; None if it is. Nothing else decides that, here or in reflection."""
+    def _hidden(self, context: Any, binding: Binding, known: dict[str, Any]) -> tuple[str, BaseException | None] | None:
+        """Why a capability is not there for this call; None if it is. Nothing else decides that, here or in reflection.
+
+        ``known`` has what was already decided for the call. A composition is there only for whom all of its steps are.
+        """
+        name = binding.descriptor["id"]
+        if name not in known:
+            known[name] = self._judged(context, binding)
+            for step in binding.definition["steps"] if known[name] is None and binding.definition is not None else ():
+                if why := self._hidden(context, self._registry.binding(step["capability"]), known):  # type: ignore[arg-type]
+                    known[name] = f"hidden: its step {step['id']} is hidden", why[1]
+                    break
+        return known[name]
+
+    def _judged(self, context: Any, binding: Binding) -> tuple[str, BaseException | None] | None:
         if binding.neutral:
             return None
         if context is None:
@@ -155,19 +226,19 @@ class Service:
         except FAILURES as exc:
             return "hidden: the mediation failed", exc
 
-    def _find(self, context: Any, name: str) -> Binding | None:
+    def _find(self, context: Any, name: str, known: dict[str, Any] | None = None) -> Binding | None:
         binding = self._registry.binding(name)
-        why = ("not registered", None) if binding is None else self._hidden(context, binding)
+        why = ("not registered", None) if binding is None else self._hidden(context, binding, {} if known is None else known)
         if why:
             self._tell(name, *why)
         return None if why else binding
 
     def _visible(self, context: Any, names: Iterable[str] | None = None) -> list[Binding]:
         """The ones that are there for this call, of ``names`` or of all. Each is asked for once."""
-        found = []
+        found, known = [], {}  # type: ignore[var-annotated]
         for name in self._registry.ids() if names is None else names:
             binding = self._registry.binding(name)
-            why = self._hidden(context, binding)  # type: ignore[arg-type]
+            why = self._hidden(context, binding, known)  # type: ignore[arg-type]
             if why is None:
                 found.append(binding)
             elif why[1] is not None:  # one that is only hidden is no news in a list
@@ -180,6 +251,10 @@ class Service:
                 self._diagnose(name, what, exc)
             except FAILURES:
                 pass  # it is told, and has no say in the answer
+
+
+def _least(*limits: int | None) -> int | None:
+    return min((one for one in limits if one is not None), default=None)
 
 
 def _checked(value: Any, schema: Mapping[str, Any], what: str) -> Any:

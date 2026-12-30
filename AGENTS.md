@@ -1,6 +1,6 @@
 # CTK development
 
-The CTK is a library: it registers, describes, validates and invokes capabilities for a host. It was proposed in [SEP-0005](https://github.com/A11yDevs/sawe/blob/main/docs/architecture/sep/sep-0005-reflective-composable-capabilities.md) of the SAWE. What is being built is in the [specification of slice C1](https://github.com/A11yDevs/sawe/blob/main/docs/specs/sep-0005/especificacao-c1.md), in Portuguese; its requirements (`C1-nn`) are cited in the tests. If the specification and the code cannot agree, stop and report.
+The CTK is a library: it registers, describes, validates and invokes capabilities for a host. It was proposed in [SEP-0005](https://github.com/A11yDevs/sawe/blob/main/docs/architecture/sep/sep-0005-reflective-composable-capabilities.md) of the SAWE. What is being built is in the specifications of slices [C1](https://github.com/A11yDevs/sawe/blob/main/docs/specs/sep-0005/especificacao-c1.md) and [C2](https://github.com/A11yDevs/sawe/blob/main/docs/specs/sep-0005/especificacao-c2.md), in Portuguese; their requirements (`C1-nn`, `C2-nn`) are cited in the tests. If the specification and the code cannot agree, stop and report.
 
 ## Code rules
 
@@ -9,6 +9,7 @@ The CTK is a library: it registers, describes, validates and invokes capabilitie
 - Functions, immutable values and `Protocol`. No class hierarchy, automatic injection or option without a use.
 - The class of effect and the neutrality of a capability are said in code, by its binding, and never by a descriptor or a payload.
 - What cannot be decided is refused. An unknown never becomes a yes, and an effect that may have started is never an error.
+- A composition is data, and only of queries. It gives nobody more than its steps give.
 - What a caller cannot see is told exactly as what does not exist.
 - Code, messages and documentation are in English.
 

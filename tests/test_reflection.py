@@ -11,7 +11,7 @@ from ctk import LOCAL, QUERY, Binding, Provider, Service, digest
 VALUE = {"type": "object", "properties": {"text": {"type": "string", "description": "Any text"}, "times": {"type": ["integer", "null"]},
                                           "how": {"enum": ["a", None]}}, "required": ["text"], "additionalProperties": False}
 TYPES = {"text.value@1": VALUE, "text.size@1": {"type": "number"}, "text.why@1": {"type": "object"}}
-OWN = ["reflect.describe@1", "reflect.help@1", "reflect.list@1", "reflect.validate@1"]
+OWN = ["compose.check@1", "compose.run@1", "reflect.describe@1", "reflect.help@1", "reflect.list@1", "reflect.validate@1"]
 
 
 def never(*_):
@@ -68,7 +68,7 @@ BLIND = {"no context": {"context": None}, "a null context": {"context": lambda: 
 
 # C1-22
 
-def test_c1_22_the_four_are_there_with_nothing_connected():
+def test_c1_22_the_ones_of_the_core_are_there_with_nothing_connected():
     empty = Service([])
     assert ids(empty) == OWN
     for name in OWN:
@@ -234,6 +234,6 @@ def test_rc_17_a_new_provider_is_in_everything_without_a_change():
     served = Service([Provider("jobs", {"jobs.none@1": {"type": "object", "properties": {}, "additionalProperties": False}}, (
         Binding({"id": "jobs.count@1", "descriptorVersion": 1, "description": "How many.", "inputType": "jobs.none@1", "outputType": "jobs.none@1",
                  "effects": {"class": QUERY}}, QUERY, lambda value, call: value, True),))])
-    assert ids(served) == ["jobs.count@1", *OWN]
+    assert ids(served) == sorted(["jobs.count@1", *OWN])
     assert asked(served, "help", {"capability": "jobs.count@1"})["text"].splitlines()[2:] == ["Input: jobs.none@1", "  nothing", "Output: jobs.none@1", "  nothing"]
     assert served.invoke("jobs.count@1", {})["result"] == {}

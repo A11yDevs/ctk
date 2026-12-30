@@ -153,6 +153,11 @@ def _same(a: Any, b: Any) -> bool:
     return len(a) == len(b) and all(map(_same, a, b)) if isinstance(a, list) else a == b
 
 
+def closed(required: str, **properties: Any) -> dict[str, Any]:
+    """The schema of an object that has only these properties."""
+    return {"type": "object", "properties": properties, "required": required.split(), "additionalProperties": False}
+
+
 def checked_schema(schema: Any) -> dict[str, Any]:
     """A copy of ``schema``, if it is of the profile. What the profile does not have is never ignored."""
     try:
