@@ -4,7 +4,7 @@ A domain-independent toolkit for building **reflective, typed, and composable ca
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Project status:** Early design and prototyping. CTK is being developed incrementally. The examples below illustrate the intended architecture and interfaces, not an implemented or stable API.
+> **Project status:** Early design and prototyping. CTK is being developed incrementally. The examples below illustrate the intended architecture and interfaces, not an implemented or stable API. What exists so far is the core that reads and checks data, types and the registry of capabilities; nothing can be invoked yet.
 
 ## Why CTK?
 
