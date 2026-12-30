@@ -82,6 +82,10 @@ MUTATIONS = [  # (name, file, was, becomes)
     ("C2 18 purity is only a word", "registry.py", 'if "purity" in says and "purity" not in does or', "if"),
     ("C2 19 a step from anywhere", "registry.py", 'if at in seen or step["from"] != last:', "if at in seen:"),
     ("C2 19 an id twice", "registry.py", 'if at in seen or step["from"] != last:', 'if step["from"] != last:'),
+    ("C2 13 the digest does not see a composition", "reflection.py", "for k, t in types(told).items()}, **composition(binding)}", "for k, t in types(told).items()}}"),
+    ("C2 10 what the step said is lost", "service.py", '*answer["reasons"]]}', "]}"),
+    ("C2 19 what was built changes", "composition.py", "MappingProxyType(snapshot(dict(limits)))", "snapshot(dict(limits))"),
+    ("C2 20 the builder takes any form", "composition.py", "if found := problem(made.to_definition(), DEFINITION):", "if found := None:"),
     ("C2 20 the registry gives the composition that it holds", "registry.py", "definition=deepcopy(found.definition)", "definition=found.definition"),
 ]
 

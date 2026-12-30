@@ -61,15 +61,18 @@ def own(find: Find, visible: Visible, schema: Schema, check: Check, run: Callabl
         names = {key: told[f"{key}Type"] for key in ("input", "output", "details") if f"{key}Type" in told}
         return {key: {"id": name, "digest": digest(schema(name)), "schema": schema(name)} for key, name in names.items()}
 
-    def of_catalog(told: Mapping[str, Any]) -> dict[str, Any]:
+    def composition(binding: Binding) -> dict[str, Any]:
+        return {} if binding.definition is None else {"composition": binding.definition}
+
+    def of_catalog(told: Mapping[str, Any], binding: Binding) -> dict[str, Any]:
         """What the digest of a catalog says of a capability. Its examples can have fractions, and are not of the contract."""
-        return {**{k: v for k, v in told.items() if k != "examples"}, "types": {k: t["digest"] for k, t in types(told).items()}}
+        return {**{k: v for k, v in told.items() if k != "examples"}, "types": {k: t["digest"] for k, t in types(told).items()}, **composition(binding)}
 
     def listed(value: Mapping[str, Any], call: Call) -> Any:
         found = {binding.descriptor["id"]: binding for binding in visible(call.context)}  # each is asked for once
         seen = [shown(binding, found) for binding in found.values()]
         inside = f"{value['namespace'].removesuffix('.')}." if "namespace" in value else ""
-        return {"digest": digest([of_catalog(told) for told in seen]), "capabilities": [
+        return {"digest": digest([of_catalog(told, binding) for told, binding in zip(seen, found.values())]), "capabilities": [
             {"id": told["id"], "description": told["description"], "class": told["effects"]["class"], "deprecated": "deprecated" in told}
             for told in seen if told["id"].startswith(inside) and value.get("class", told["effects"]["class"]) == told["effects"]["class"]]}
 
@@ -81,7 +84,7 @@ def own(find: Find, visible: Visible, schema: Schema, check: Check, run: Callabl
 
     def described(binding: Binding, value: Mapping[str, Any], call: Call) -> Any:
         told = alone(binding, call)
-        return {"capability": told, **types(told), **({} if binding.definition is None else {"composition": binding.definition})}
+        return {"capability": told, **types(told), **composition(binding)}
 
     def validated(binding: Binding, value: Mapping[str, Any], call: Call) -> Any:
         found = problem(value["input"], schema(binding.descriptor["inputType"]))

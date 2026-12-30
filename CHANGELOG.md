@@ -7,7 +7,7 @@ Slice C2 of the SEP-0005: composition of queries. Protocol 1 and schema profile 
 - `compose.check@1` and `compose.run@1`, for a declared sequence of up to 16 queries, checked whole before the first one runs.
 - `ctk.compose` and `ctk.step`, a builder that gives the same data; `Client.check` and `Client.run`.
 - A host can install a composition as a capability, with `Binding(..., definition=...)`. `text.clean@1` is an example, and `examples/documents.py` a second domain.
-- **The envelope has a new field, `step`,** only in the answer of a composition that did not end `ok`. `reflect.described@1` has a new optional property, `composition`.
+- **The envelope has a new field, `step`,** only in the answer of a composition that did not end `ok`. `reflect.described@1` has a new optional property, `composition`, which the digest of the catalog covers.
 - Values already went through a pipe with `--value` in 0.1.0. That is now documented and tested, apart from composition.
 
 There is no batch, no effect, and no operator besides the sequence.

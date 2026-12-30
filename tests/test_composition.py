@@ -204,7 +204,7 @@ MIDWAY = {"status": "blocked", "reasons": [{"code": "NO_RESULT", "message": "The
 def test_c2_10_what_is_not_ok_ends_it_and_feeds_nothing(name, last):
     said, expected = ENDS[name]
     if name == "observed" and not last:
-        expected = MIDWAY
+        expected = {**MIDWAY, "reasons": [*MIDWAY["reasons"], *WHY]}  # why it stopped, and then what the step said
     more = {"details": {"n": 1}, "detailsType": "a.why@1"} if isinstance(said, Outcome) and said.details is not ... else {}
     host = Host(says={"a.odd@1": said}, odd={"detailsType": "a.why@1"})
     answer = host.run(definition(*(("a.first@1", "a.odd@1") if last else ("a.odd@1", "a.last@1"))))
@@ -301,6 +301,13 @@ def test_c2_13_what_was_given_or_taken_changes_nothing():
     Client(host.service).describe("a.both@1")["result"]["composition"]["steps"].clear()
     host.service._registry.binding("a.both@1").definition["steps"].clear()
     assert host.service.invoke("a.both@1", {"text": "x"})["status"] == "ok" and host.names() == ["a.first@1", "a.last@1"]
+
+
+def test_c2_13_the_digest_of_the_catalog_sees_the_composition():
+    def one(given):
+        return Client(Host(both={"definition": given}).service).list()["result"]["digest"]
+    changed = [one(BOTH), one(definition("a.last@1", "a.first@1", calls=2)), one({**BOTH, "limits": {"maxCalls": 3, "timeoutMs": 60_000}})]
+    assert len(set(changed)) == 3 and one(deepcopy(BOTH)) == changed[0]
 
 
 def test_c2_14_a_no_inside_says_the_whole_way():
@@ -404,7 +411,24 @@ def test_c2_19_building_asks_nobody():
     assert kept.to_definition()["limits"]["maxCalls"] == 1
 
 
+def test_c2_19_what_was_built_does_not_change():
+    built = compose(step("a", "a.first@1"), input_type="a.one@1", output_type="a.one@1", limits={"maxCalls": 1, "timeoutMs": 1})
+    with pytest.raises(TypeError):
+        built.limits["maxCalls"] = 9
+    built.to_definition()["limits"]["maxCalls"] = 9
+    assert built.to_definition()["limits"]["maxCalls"] == 1
+
+
+@pytest.mark.parametrize("changes, at", [({"input_type": 1}, "/inputType"), ({"output_type": True}, "/outputType"), ({"limits": {}}, "the root|/limits"),
+                                         ({"limits": {"maxCalls": 0, "timeoutMs": 1}}, "/limits/maxCalls"), ({"steps": ()}, "/steps"), ({"steps": (step("", "a.b@1"),)}, "/steps/0/id")])
+def test_c2_20_another_form_is_refused_where_it_is_built(changes, at):
+    given = {"input_type": "a.one@1", "output_type": "a.one@1", "limits": {"maxCalls": 1, "timeoutMs": 1}, "steps": (step("a", "a.b@1"),), **changes}
+    with pytest.raises(ValueError, match=f"not a composition, at ({at}): "):
+        compose(*given.pop("steps"), **given)
+
+
 @pytest.mark.parametrize("made, error", [
+    (lambda: compose(step("a", "b"), input_type="a", output_type="a", limits=1), TypeError),
     (lambda: step("a", len), TypeError), (lambda: step(lambda: 1, "a.first@1"), TypeError), (lambda: compose(len, input_type="a", output_type="a", limits={}), TypeError),
     (lambda: compose({"id": "a"}, input_type="a", output_type="a", limits={}), TypeError), (lambda: compose(step("a", "b"), input_type=str, output_type="a", limits={}), NotData),
     (lambda: compose(step("a", "b"), input_type="a", output_type="a", limits={"maxCalls": len}), NotData)])

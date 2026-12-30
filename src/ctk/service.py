@@ -132,7 +132,8 @@ class Service:
         for step in definition["steps"]:
             answer = self._answer(call.context, step["capability"], value, left)
             if answer["status"] == "observed" and step["id"] != definition["output"]:  # the rest was not done, and it must not look so
-                answer = {**answer, "status": "blocked", "reasons": [{"code": "NO_RESULT", "message": "The step only observed, and the next one needs a result"}]}
+                answer = {**answer, "status": "blocked", "reasons": [{"code": "NO_RESULT", "message": "The step only observed, and the next one needs a result"},
+                                                                    *answer["reasons"]]}
             if answer["status"] != "ok":
                 return self._at(step["id"], answer)
             left = limit - (monotonic_ns() - start) // 1_000_000  # type: ignore[operator]

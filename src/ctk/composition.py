@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
-from .schema import checked_schema, closed, snapshot
+from .schema import checked_schema, closed, problem, snapshot
 
 INPUT, RUN = "$input", "compose.run@1"
 MAX_STEPS, MAX_CALLS = 16, 64
@@ -37,7 +38,7 @@ class Pipeline:
         origins = (INPUT, *(one.id for one in self.steps))
         return snapshot({"compositionVersion": 1, "inputType": self.input_type, "outputType": self.output_type,
                          "steps": [{"id": one.id, "capability": one.capability, "from": origin} for one, origin in zip(self.steps, origins)],
-                         "output": origins[-1], "limits": self.limits})
+                         "output": origins[-1], "limits": dict(self.limits)})
 
 
 def step(id: str, capability: str) -> Step:
@@ -48,9 +49,12 @@ def step(id: str, capability: str) -> Step:
 
 
 def compose(*steps: Step, input_type: str, output_type: str, limits: Mapping[str, int]) -> Pipeline:
-    """A sequence. It is only described: nothing is run, looked for or checked."""
+    """A sequence. It is only described: nothing is run, and nothing is looked for in a registry."""
     if not all(type(one) is Step for one in steps):
         raise TypeError("compose takes what step gives")
-    made = Pipeline(steps, input_type, output_type, snapshot(limits))
-    made.to_definition()  # what is not data is refused here, where it was written
+    if not isinstance(limits, Mapping):
+        raise TypeError("limits are a mapping")
+    made = Pipeline(steps, input_type, output_type, MappingProxyType(snapshot(dict(limits))))
+    if found := problem(made.to_definition(), DEFINITION):  # refused here, where it was written
+        raise ValueError(f"not a composition, at {found.path or 'the root'}: {found.message}")
     return made
